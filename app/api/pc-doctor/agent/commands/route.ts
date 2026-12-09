@@ -19,7 +19,7 @@ export async function GET(req: Request) {
 
     const { data: pending } = await admin
       .from('pc_doctor_commands')
-      .select('id, type, status, message, created_at')
+      .select('id, type, status, message, result, created_at')
       .eq('pc_id', auth.pc.id)
       .eq('status', 'pending')
       .order('created_at', { ascending: true })

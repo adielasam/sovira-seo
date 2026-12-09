@@ -29,7 +29,17 @@ const els = {
   startupList: document.getElementById('startupList'),
   activityList: document.getElementById('activityList'),
   autoStartToggle: document.getElementById('autoStartToggle'),
+  reclaimBadge: document.getElementById('reclaimBadge'),
+  deepScanBtn: document.getElementById('deepScanBtn'),
+  storageResults: document.getElementById('storageResults'),
+  junkCheckList: document.getElementById('junkCheckList'),
+  dupSection: document.getElementById('dupSection'),
+  dupCheckList: document.getElementById('dupCheckList'),
+  selectAllDupsBtn: document.getElementById('selectAllDupsBtn'),
+  approveCleanBtn: document.getElementById('approveCleanBtn'),
 }
+
+let lastRenderedReportAt = null
 
 const CIRCUMFERENCE = 2 * Math.PI * 64 // 402.12
 
@@ -40,7 +50,7 @@ function formatTime(iso) {
 
 function renderState(state) {
   if (!state) return
-  const { config, identity, metrics, scanning, cleaning, syncStatus, activityLog } = state
+  const { config, identity, metrics, storageReport, scanning, deepScanning, cleaning, syncStatus, activityLog } = state
 
   els.pcIdentity.textContent = `${identity.hostname} • ${identity.osVersion}`
 
@@ -74,14 +84,72 @@ function renderState(state) {
   }
 
   // Buttons state
-  els.scanNowBtn.disabled = scanning || cleaning
+  els.scanNowBtn.disabled = scanning || deepScanning || cleaning
   els.scanNowBtn.textContent = scanning ? 'Scanning...' : 'Scan Now'
-  els.cleanJunkBtn.disabled = scanning || cleaning
+  els.cleanJunkBtn.disabled = scanning || deepScanning || cleaning
   els.cleanJunkBtn.textContent = cleaning
     ? 'Cleaning...'
     : metrics
     ? `Clean Junk (${metrics.tempFilesMb} MB)`
     : 'Clean Junk'
+  if (els.deepScanBtn) {
+    els.deepScanBtn.disabled = deepScanning || cleaning
+    els.deepScanBtn.textContent = deepScanning
+      ? 'Scanning Caches & Duplicates...'
+      : storageReport
+      ? 'Re-Scan Useless & Duplicate Files'
+      : 'Deep Scan Useless & Duplicate Files'
+  }
+  if (els.approveCleanBtn) {
+    els.approveCleanBtn.disabled = cleaning || deepScanning
+  }
+
+  // Deep Storage & Duplicate Report
+  if (storageReport && els.storageResults) {
+    const fmtSize = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb} MB`)
+    els.reclaimBadge.textContent = `${fmtSize(storageReport.totalReclaimableMb)} reclaimable`
+    els.reclaimBadge.className = 'pill pill-online'
+    els.storageResults.classList.remove('hidden')
+
+    if (lastRenderedReportAt !== storageReport.scannedAt) {
+      lastRenderedReportAt = storageReport.scannedAt
+      els.junkCheckList.innerHTML = storageReport.junkCategories
+        .map(
+          (c) => `
+          <label class="check-item">
+            <input type="checkbox" data-cat="${c.id}" ${c.safeAutoSelect && c.sizeMb > 0 ? 'checked' : ''} />
+            <span class="item-meta">${c.label}</span>
+            <span class="item-size">${fmtSize(c.sizeMb)}</span>
+          </label>`
+        )
+        .join('')
+
+      const dupItems = (storageReport.duplicateGroups || []).flatMap((g) =>
+        g.duplicates.map((d) => ({ ...d, keepName: g.name }))
+      )
+      const oldInstItems = storageReport.oldInstallers || []
+      const removableFiles = [
+        ...dupItems.map((d) => ({ label: `Duplicate: ${d.name}`, path: d.path, sizeMb: d.sizeMb })),
+        ...oldInstItems.map((f) => ({ label: `Old Setup: ${f.name}`, path: f.path, sizeMb: f.sizeMb })),
+      ]
+
+      if (removableFiles.length > 0) {
+        els.dupSection.classList.remove('hidden')
+        els.dupCheckList.innerHTML = removableFiles
+          .map(
+            (f) => `
+            <label class="check-item" title="${f.path.replace(/"/g, '&quot;')}">
+              <input type="checkbox" data-file="${f.path.replace(/"/g, '&quot;')}" />
+              <span class="item-meta">${f.label}</span>
+              <span class="item-size">${fmtSize(f.sizeMb)}</span>
+            </label>`
+          )
+          .join('')
+      } else {
+        els.dupSection.classList.add('hidden')
+      }
+    }
+  }
 
   // Metrics & Health Score Ring
   if (metrics) {
@@ -190,6 +258,39 @@ els.cleanJunkBtn.addEventListener('click', async () => {
 if (els.autoStartToggle) {
   els.autoStartToggle.addEventListener('change', async () => {
     const newState = await window.soviraAgent.setAutoStart(els.autoStartToggle.checked)
+    renderState(newState)
+  })
+}
+
+if (els.deepScanBtn) {
+  els.deepScanBtn.addEventListener('click', async () => {
+    const newState = await window.soviraAgent.deepStorageScan()
+    renderState(newState)
+  })
+}
+
+if (els.selectAllDupsBtn) {
+  els.selectAllDupsBtn.addEventListener('click', () => {
+    els.dupCheckList.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.checked = true
+    })
+  })
+}
+
+if (els.approveCleanBtn) {
+  els.approveCleanBtn.addEventListener('click', async () => {
+    const categories = Array.from(els.junkCheckList.querySelectorAll('input[data-cat]:checked')).map(
+      (el) => el.getAttribute('data-cat')
+    )
+    const filePaths = Array.from(els.dupCheckList.querySelectorAll('input[data-file]:checked')).map(
+      (el) => el.getAttribute('data-file')
+    )
+    if (categories.length === 0 && filePaths.length === 0) return
+    const ok = window.confirm(
+      `Remove ${categories.length} junk categories and ${filePaths.length} selected files? Original files are kept safe.`
+    )
+    if (!ok) return
+    const { state: newState } = await window.soviraAgent.cleanApproved({ categories, filePaths })
     renderState(newState)
   })
 }

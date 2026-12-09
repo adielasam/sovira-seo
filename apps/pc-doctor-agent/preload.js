@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('soviraAgent', {
   unpair: () => ipcRenderer.invoke('agent:unpair'),
   scanNow: () => ipcRenderer.invoke('agent:scan-now'),
   cleanJunk: () => ipcRenderer.invoke('agent:clean-junk'),
+  deepStorageScan: () => ipcRenderer.invoke('agent:deep-storage-scan'),
+  cleanApproved: (payload) => ipcRenderer.invoke('agent:clean-approved', payload),
   setAutoStart: (enabled) => ipcRenderer.invoke('agent:set-auto-start', enabled),
   updateServerUrl: (url) => ipcRenderer.invoke('agent:update-server-url', url),
   onStateUpdate: (callback) => {

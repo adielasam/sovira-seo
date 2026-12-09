@@ -3,7 +3,8 @@ const path = require('path')
 const fs = require('fs')
 const { loadConfig, saveConfig, clearPairing } = require('./src/config')
 const { runSystemScan, getSystemIdentity } = require('./src/scanner')
-const { cleanTempJunk, restartWindowsPc } = require('./src/actions')
+const { cleanTempJunk, cleanApprovedItems, restartWindowsPc } = require('./src/actions')
+const { runDeepStorageScan } = require('./src/storageDoctor')
 
 const SCAN_INTERVAL_MS = 60 * 1000 // Full health scan every 60 seconds
 const COMMAND_POLL_MS = 5 * 1000 // Poll remote iPhone commands every 5 seconds
@@ -31,7 +32,9 @@ let state = {
   config: loadConfig(),
   identity: getSystemIdentity(),
   metrics: null,
+  storageReport: null,
   scanning: false,
+  deepScanning: false,
   cleaning: false,
   syncStatus: 'idle',
   lastSyncError: null,
@@ -115,19 +118,64 @@ async function apiFetch(endpoint, options = {}) {
 
 async function executeRemoteCommands(commands = []) {
   for (const cmd of commands) {
+    const payload = cmd.result && typeof cmd.result === 'object' ? cmd.result : {}
     addLog(`Remote iPhone command received: ${cmd.type.replace('_', ' ')}`, 'remote')
     try {
-      if (cmd.type === 'scan') {
+      if (cmd.type === 'scan' && payload.mode === 'deep_storage') {
+        state.deepScanning = true
+        broadcastState()
+        const report = await runDeepStorageScan()
+        state.storageReport = report
+        state.deepScanning = false
+        const freshMetrics = await performScan(false)
+        await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'completed',
+            message: `Deep storage scan found ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates, ${report.totalJunkMb} MB junk). Review & approve before deleting.`,
+            result: {
+              totalReclaimableMb: report.totalReclaimableMb,
+              duplicateFilesCount: report.duplicateFilesCount,
+              totalJunkMb: report.totalJunkMb,
+            },
+            metrics: { ...freshMetrics, storageReport: report },
+          }),
+        })
+        addLog(`Deep scan found ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates)`, 'success')
+      } else if (cmd.type === 'scan') {
         const freshMetrics = await performScan(false)
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
           method: 'POST',
           body: JSON.stringify({
             status: 'completed',
             message: `Health scan finished: ${freshMetrics.healthScore}/100 (${freshMetrics.healthStatus})`,
-            metrics: freshMetrics,
+            metrics: state.storageReport
+              ? { ...freshMetrics, storageReport: state.storageReport }
+              : freshMetrics,
           }),
         })
         addLog(`Remote scan completed: ${freshMetrics.healthScore}/100`, 'success')
+      } else if (cmd.type === 'clean_junk' && payload.mode === 'approved_cleanup') {
+        state.cleaning = true
+        broadcastState()
+        const cleanResult = await cleanApprovedItems({
+          categories: payload.categories || [],
+          filePaths: payload.filePaths || [],
+        })
+        const refreshedReport = await runDeepStorageScan()
+        state.storageReport = refreshedReport
+        state.cleaning = false
+        const freshMetrics = await performScan(false)
+        await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'completed',
+            message: cleanResult.message,
+            result: cleanResult,
+            metrics: { ...freshMetrics, storageReport: refreshedReport },
+          }),
+        })
+        addLog(cleanResult.message, 'success')
       } else if (cmd.type === 'clean_junk') {
         state.cleaning = true
         broadcastState()
@@ -140,7 +188,9 @@ async function executeRemoteCommands(commands = []) {
             status: 'completed',
             message: cleanResult.message,
             result: cleanResult,
-            metrics: freshMetrics,
+            metrics: state.storageReport
+              ? { ...freshMetrics, storageReport: state.storageReport }
+              : freshMetrics,
           }),
         })
         addLog(cleanResult.message, 'success')
@@ -158,6 +208,7 @@ async function executeRemoteCommands(commands = []) {
       }
     } catch (err) {
       state.cleaning = false
+      state.deepScanning = false
       broadcastState()
       addLog(`Command "${cmd.type}" failed: ${err.message}`, 'error')
       try {
@@ -185,12 +236,15 @@ async function performScan(syncToCloud = true) {
 
     if (syncToCloud && state.config.deviceToken) {
       try {
+        const payloadMetrics = state.storageReport
+          ? { ...metrics, storageReport: state.storageReport }
+          : metrics
         const resp = await apiFetch('/api/pc-doctor/agent/heartbeat', {
           method: 'POST',
           body: JSON.stringify({
             hostname: state.identity.hostname,
             osVersion: state.identity.osVersion,
-            metrics,
+            metrics: payloadMetrics,
           }),
         })
         state.syncStatus = 'connected'
@@ -220,7 +274,7 @@ async function performScan(syncToCloud = true) {
 }
 
 async function pollCommands() {
-  if (!state.config.deviceToken || state.scanning || state.cleaning) return
+  if (!state.config.deviceToken || state.scanning || state.deepScanning || state.cleaning) return
   try {
     const resp = await apiFetch('/api/pc-doctor/agent/commands')
     state.syncStatus = 'connected'
@@ -406,6 +460,40 @@ ipcMain.handle('agent:clean-junk', async () => {
   addLog(res.message, 'success')
   await performScan(true)
   return { state, result: res }
+})
+
+ipcMain.handle('agent:deep-storage-scan', async () => {
+  state.deepScanning = true
+  broadcastState()
+  addLog('Running deep scan for useless junk, caches & duplicate files...', 'info')
+  try {
+    const report = await runDeepStorageScan()
+    state.storageReport = report
+    addLog(
+      `Deep scan complete: ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates found)`,
+      'success'
+    )
+    await performScan(true)
+    return state
+  } finally {
+    state.deepScanning = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:clean-approved', async (_event, payload) => {
+  state.cleaning = true
+  broadcastState()
+  try {
+    const res = await cleanApprovedItems(payload || {})
+    addLog(res.message, 'success')
+    state.storageReport = await runDeepStorageScan()
+    await performScan(true)
+    return { state, result: res }
+  } finally {
+    state.cleaning = false
+    broadcastState()
+  }
 })
 
 app.whenReady().then(() => {

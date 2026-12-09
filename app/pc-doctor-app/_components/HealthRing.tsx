@@ -1,5 +1,50 @@
 'use client'
 
+export interface JunkCategory {
+  id: string
+  label: string
+  description: string
+  sizeMb: number
+  fileCount: number
+  safeAutoSelect?: boolean
+}
+
+export interface DuplicateFileCopy {
+  name: string
+  path: string
+  sizeMb: number
+}
+
+export interface DuplicateGroup {
+  hash: string
+  name: string
+  sizeMb: number
+  wastedMb: number
+  keepPath: string
+  duplicates: DuplicateFileCopy[]
+}
+
+export interface StorageFileItem {
+  name: string
+  path: string
+  sizeMb: number
+  modifiedAt?: string
+}
+
+export interface StorageReport {
+  scannedAt: string
+  scannedUserFiles: number
+  totalJunkMb: number
+  totalReclaimableMb: number
+  junkCategories: JunkCategory[]
+  duplicateFilesCount: number
+  duplicateWastedMb: number
+  duplicateGroups: DuplicateGroup[]
+  oldInstallersMb: number
+  oldInstallers: StorageFileItem[]
+  largeFiles: StorageFileItem[]
+}
+
 export interface PcMetrics {
   healthScore: number
   healthStatus: 'Healthy' | 'Fair' | 'Critical'
@@ -16,6 +61,7 @@ export interface PcMetrics {
   tempFilesCount: number
   tempFilesMb: number
   issues?: string[]
+  storageReport?: StorageReport | null
   scannedAt?: string
   reportedAt?: string
 }

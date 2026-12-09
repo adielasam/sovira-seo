@@ -21,6 +21,9 @@ export async function POST(
 
     const body = await req.json().catch(() => ({}))
     const type = String(body?.type || '').trim()
+    const payload =
+      body?.payload && typeof body.payload === 'object' ? body.payload : null
+
     if (!ALLOWED_COMMANDS.has(type)) {
       return NextResponse.json(
         { error: 'Invalid command type. Allowed: scan, clean_junk, restart.' },
@@ -43,29 +46,40 @@ export async function POST(
       return NextResponse.json({ error: 'PC not found or unauthorized.' }, { status: 404 })
     }
 
-    // Avoid duplicate queued command of the same type
-    const { data: existing } = await supabase
-      .from('pc_doctor_commands')
-      .select('id, pc_id, type, status, message, result, created_at, updated_at, completed_at')
-      .eq('pc_id', pcId)
-      .eq('type', type)
-      .in('status', ['pending', 'running'])
-      .maybeSingle()
+    // Avoid duplicate queued command of the same type (unless a custom payload is supplied)
+    if (!payload) {
+      const { data: existing } = await supabase
+        .from('pc_doctor_commands')
+        .select('id, pc_id, type, status, message, result, created_at, updated_at, completed_at')
+        .eq('pc_id', pcId)
+        .eq('type', type)
+        .in('status', ['pending', 'running'])
+        .maybeSingle()
 
-    if (existing) {
-      return NextResponse.json({
-        command: {
-          id: existing.id,
-          pcId: existing.pc_id,
-          type: existing.type,
-          status: existing.status,
-          message: existing.message,
-          result: existing.result,
-          createdAt: existing.created_at,
-          updatedAt: existing.updated_at,
-          completedAt: existing.completed_at,
-        },
-      })
+      if (existing) {
+        return NextResponse.json({
+          command: {
+            id: existing.id,
+            pcId: existing.pc_id,
+            type: existing.type,
+            status: existing.status,
+            message: existing.message,
+            result: existing.result,
+            createdAt: existing.created_at,
+            updatedAt: existing.updated_at,
+            completedAt: existing.completed_at,
+          },
+        })
+      }
+    }
+
+    let queuedMessage = `Queued "${type.replace('_', ' ')}" from mobile dashboard`
+    if (payload?.mode === 'deep_storage') {
+      queuedMessage = 'Queued Deep Storage & Duplicate File scan from dashboard'
+    } else if (payload?.mode === 'approved_cleanup') {
+      const catCount = Array.isArray(payload.categories) ? payload.categories.length : 0
+      const fileCount = Array.isArray(payload.filePaths) ? payload.filePaths.length : 0
+      queuedMessage = `Owner approved removal of ${catCount} junk categories & ${fileCount} files`
     }
 
     const { data: inserted, error: insertErr } = await supabase
@@ -75,7 +89,8 @@ export async function POST(
         user_id: user.id,
         type,
         status: 'pending',
-        message: `Queued "${type.replace('_', ' ')}" from mobile dashboard`,
+        message: queuedMessage,
+        result: payload,
       })
       .select('id, pc_id, type, status, message, result, created_at, updated_at, completed_at')
       .single()

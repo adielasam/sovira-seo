@@ -35,6 +35,7 @@ import {
   getScoreColor,
   type PcDevice,
 } from './_components/HealthRing'
+import { StorageDoctorPanel } from './_components/StorageDoctorPanel'
 
 function formatRelative(iso?: string | null) {
   if (!iso) return 'Never'
@@ -237,17 +238,27 @@ export default function PcDoctorDashboard() {
     }
   }
 
-  const sendCommand = async (pcId: string, type: 'scan' | 'clean_junk' | 'restart') => {
+  const sendCommand = async (
+    pcId: string,
+    type: 'scan' | 'clean_junk' | 'restart',
+    payload?: Record<string, unknown>
+  ) => {
     setSendingCmd(type)
     setActionFeedback(null)
     try {
       await apiJson(`/api/pc-doctor/pcs/${pcId}/commands`, {
         method: 'POST',
-        body: JSON.stringify({ type }),
+        body: JSON.stringify(payload ? { type, payload } : { type }),
       })
       const labels = {
-        scan: 'Scan Now queued — Windows agent will report fresh health in seconds.',
-        clean_junk: 'Clean Junk queued — temporary files will be removed safely.',
+        scan:
+          payload?.mode === 'deep_storage'
+            ? 'Deep Storage & Duplicate scan queued — results will appear below in a few seconds.'
+            : 'Scan Now queued — Windows agent will report fresh health in seconds.',
+        clean_junk:
+          payload?.mode === 'approved_cleanup'
+            ? 'Owner-approved cleanup sent — Windows agent is freeing space now!'
+            : 'Clean Junk queued — temporary files will be removed safely.',
         restart: 'Restart PC command sent — Windows will restart cleanly.',
       }
       setActionFeedback({ type: 'ok', text: labels[type] })
@@ -594,6 +605,26 @@ export default function PcDoctorDashboard() {
                 Restart PC
               </button>
             </div>
+
+            {/* STORAGE DOCTOR & DUPLICATE FINDER (WITH OWNER PERMISSION) */}
+            <StorageDoctorPanel
+              pcName={selectedPc.name}
+              diskFreeGb={selectedPc.metrics?.diskFreeGb}
+              diskTotalGb={selectedPc.metrics?.diskTotalGb}
+              diskUsagePercent={selectedPc.metrics?.diskUsagePercent}
+              report={selectedPc.metrics?.storageReport}
+              busy={sendingCmd !== null}
+              onTriggerDeepScan={() =>
+                sendCommand(selectedPc.id, 'scan', { mode: 'deep_storage' })
+              }
+              onApproveCleanup={({ categories, filePaths }) =>
+                sendCommand(selectedPc.id, 'clean_junk', {
+                  mode: 'approved_cleanup',
+                  categories,
+                  filePaths,
+                })
+              }
+            />
 
             {/* LIVE SYSTEM METRICS */}
             <div className="space-y-3">

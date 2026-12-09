@@ -86,6 +86,30 @@
         <button id="cleanJunkBtn" class="btn btn-emerald">Clean Junk</button>
       </div>
 
+      <!-- Deep Storage & Duplicate File Doctor (Permission-Based) -->
+      <section class="card storage-card">
+        <div class="row-between">
+          <span class="section-title">Storage &amp; Duplicate Doctor</span>
+          <span id="reclaimBadge" class="pill pill-neutral">Not scanned</span>
+        </div>
+        <button id="deepScanBtn" class="btn btn-indigo btn-full">
+          Deep Scan Useless &amp; Duplicate Files
+        </button>
+        <div id="storageResults" class="storage-results hidden">
+          <div id="junkCheckList" class="check-list"></div>
+          <div id="dupSection" class="dup-section hidden">
+            <div class="row-between">
+              <span class="muted-xs">Duplicate Copies (Originals kept safe)</span>
+              <button id="selectAllDupsBtn" class="link-btn">Select All Copies</button>
+            </div>
+            <div id="dupCheckList" class="check-list"></div>
+          </div>
+          <button id="approveCleanBtn" class="btn btn-emerald btn-full">
+            Approve &amp; Remove Selected
+          </button>
+        </div>
+      </section>
+
       <!-- 5 Diagnostics Grid -->
       <section class="metrics-grid">
         <div class="metric-card">
