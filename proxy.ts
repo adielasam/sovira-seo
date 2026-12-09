@@ -15,11 +15,24 @@ export default async function middleware(request: NextRequest) {
   const isVercelDomain = hostname.endsWith('.vercel.app')
   const isMainDomain = mainDomains.includes(hostname) || isVercelDomain
 
-  // If it's a subdomain (e.g., dorvas.sovira.com.ng)
+  // If it's a subdomain (e.g., pc-doctor.sovira.com.ng or dorvas.sovira.com.ng)
   if (!isMainDomain && hostname.endsWith('.sovira.com.ng')) {
     const subdomain = hostname.replace('.sovira.com.ng', '')
-    
-    // Rewrite the URL to point to our dynamic [slug] route
+
+    // Dedicated PC Doctor app subdomain (kept isolated in /pc-doctor-app and /api/pc-doctor)
+    if (subdomain === 'pc-doctor') {
+      if (url.pathname.startsWith('/api/')) {
+        return await updateSession(request)
+      }
+      if (!url.pathname.startsWith('/pc-doctor-app')) {
+        const targetPath =
+          url.pathname === '/' ? '/pc-doctor-app' : `/pc-doctor-app${url.pathname}`
+        return NextResponse.rewrite(new URL(`${targetPath}${url.search}`, request.url))
+      }
+      return await updateSession(request)
+    }
+
+    // Rewrite other subdomains to our dynamic [slug] route
     // e.g., dorvas.sovira.com.ng/about -> www.sovira.com.ng/dorvas/about
     return NextResponse.rewrite(new URL(`/${subdomain}${url.pathname}`, request.url))
   }

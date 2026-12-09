@@ -1,0 +1,13 @@
+{
+  "name": "sovira-pc-doctor-agent",
+  "version": "1.0.0",
+  "description": "Sovira PC Doctor Windows Desktop Agent (Electron) — 60s health checks, junk cleaner & remote iPhone control",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "scan:cli": "node -e \"require('./src/scanner').runSystemScan().then(r => console.log(JSON.stringify(r, null, 2)))\""
+  },
+  "devDependencies": {
+    "electron": "^35.2.0"
+  }
+}

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sovira PC Doctor — Windows Agent</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Header -->
+      <header class="header">
+        <div class="brand">
+          <div class="logo-badge">S</div>
+          <div>
+            <h1>Sovira PC Doctor</h1>
+            <p id="pcIdentity">Windows Background Agent</p>
+          </div>
+        </div>
+        <span id="connectionPill" class="pill pill-locked">Not Paired</span>
+      </header>
+
+      <!-- Pairing Card (shown when not paired) -->
+      <section id="pairingSection" class="card pairing-card">
+        <div class="lock-banner">
+          <strong>Remote Control Locked</strong>
+          <span>Enter the unique code from <code>pc-doctor.sovira.com.ng</code> on your iPhone to connect this PC.</span>
+        </div>
+
+        <label class="field-label" for="codeInput">6-Character Owner Pairing Code</label>
+        <input
+          id="codeInput"
+          type="text"
+          maxlength="7"
+          placeholder="e.g. K7M-9XP"
+          autocomplete="off"
+          class="code-input"
+        />
+
+        <label class="field-label" for="serverInput">Dashboard Server URL</label>
+        <input
+          id="serverInput"
+          type="url"
+          placeholder="https://pc-doctor.sovira.com.ng"
+          class="text-input"
+        />
+
+        <div id="pairError" class="error-box hidden"></div>
+
+        <button id="pairBtn" class="btn btn-primary btn-full">
+          Connect PC to My Account
+        </button>
+      </section>
+
+      <!-- Connected Banner (shown when paired) -->
+      <section id="connectedBar" class="connected-bar hidden">
+        <div>
+          <strong id="connectedPcName">Connected PC</strong>
+          <div id="connectedOwner" class="muted-sm">Synced every 60 seconds</div>
+        </div>
+        <button id="unpairBtn" class="btn btn-ghost-sm">Unpair</button>
+      </section>
+
+      <!-- LIVE SCAN PAGE (always visible so owner sees health right away) -->
+      <section class="card score-card">
+        <div class="score-wrap">
+          <svg class="ring-svg" width="150" height="150" viewBox="0 0 150 150">
+            <circle cx="75" cy="75" r="64" class="ring-bg" />
+            <circle id="scoreArc" cx="75" cy="75" r="64" class="ring-progress" />
+          </svg>
+          <div class="score-center">
+            <span id="scoreValue">--</span>
+            <small>/ 100 HEALTH</small>
+          </div>
+        </div>
+
+        <div id="scoreStatusBadge" class="status-badge">Scanning...</div>
+        <p id="scanMeta" class="muted-sm">Auto-checks CPU, RAM, Disk, Startup &amp; Temp every 60s</p>
+
+        <div id="issuesBox" class="issues-box hidden"></div>
+      </section>
+
+      <!-- Big Action Buttons -->
+      <div class="action-grid">
+        <button id="scanNowBtn" class="btn btn-primary">Scan Now</button>
+        <button id="cleanJunkBtn" class="btn btn-emerald">Clean Junk</button>
+      </div>
+
+      <!-- 5 Diagnostics Grid -->
+      <section class="metrics-grid">
+        <div class="metric-card">
+          <span class="metric-label">CPU Load</span>
+          <strong id="cpuVal" class="metric-val">--%</strong>
+          <span id="cpuSub" class="muted-xs">Cores</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">RAM Used</span>
+          <strong id="ramVal" class="metric-val">--%</strong>
+          <span id="ramSub" class="muted-xs">-- / -- GB</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Disk (C:)</span>
+          <strong id="diskVal" class="metric-val">-- GB</strong>
+          <span id="diskSub" class="muted-xs">Free space</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Temp Junk</span>
+          <strong id="tempVal" class="metric-val">-- MB</strong>
+          <span id="tempSub" class="muted-xs">-- files</span>
+        </div>
+      </section>
+
+      <!-- Startup Apps -->
+      <section class="card startup-card">
+        <div class="row-between">
+          <span class="section-title">Startup Apps</span>
+          <span id="startupCount" class="pill pill-neutral">0 apps</span>
+        </div>
+        <div id="startupList" class="chip-list"></div>
+      </section>
+
+      <!-- Activity Log -->
+      <section class="card log-card">
+        <div class="row-between">
+          <span class="section-title">Background Activity</span>
+          <span class="muted-xs">Runs in system tray</span>
+        </div>
+        <ul id="activityList" class="log-list"></ul>
+      </section>
+    </div>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>

@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 
 const DASHBOARD_APP_URL =
-  process.env.NEXT_PUBLIC_PC_DOCTOR_APP_URL || 'https://pc-doctor.sovira.com.ng'
+  process.env.NEXT_PUBLIC_PC_DOCTOR_APP_URL || '/pc-doctor-app'
 const WHATSAPP_NUMBER = '2348162337303'
 
 const features = [
