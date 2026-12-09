@@ -16,6 +16,7 @@ const DEFAULT_CONFIG = {
   ownerEmail: null,
   deviceToken: null,
   pairedAt: null,
+  autoStart: true,
 }
 
 function loadConfig() {

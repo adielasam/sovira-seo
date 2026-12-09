@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('soviraAgent', {
   unpair: () => ipcRenderer.invoke('agent:unpair'),
   scanNow: () => ipcRenderer.invoke('agent:scan-now'),
   cleanJunk: () => ipcRenderer.invoke('agent:clean-junk'),
+  setAutoStart: (enabled) => ipcRenderer.invoke('agent:set-auto-start', enabled),
   updateServerUrl: (url) => ipcRenderer.invoke('agent:update-server-url', url),
   onStateUpdate: (callback) => {
     const listener = (_event, state) => callback(state)

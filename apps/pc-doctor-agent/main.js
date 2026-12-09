@@ -1,15 +1,31 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage } = require('electron')
 const path = require('path')
+const fs = require('fs')
 const { loadConfig, saveConfig, clearPairing } = require('./src/config')
 const { runSystemScan, getSystemIdentity } = require('./src/scanner')
 const { cleanTempJunk, restartWindowsPc } = require('./src/actions')
 
 const SCAN_INTERVAL_MS = 60 * 1000 // Full health scan every 60 seconds
 const COMMAND_POLL_MS = 5 * 1000 // Poll remote iPhone commands every 5 seconds
+const START_HIDDEN = process.argv.includes('--hidden')
 
 let mainWindow = null
 let tray = null
 let isQuitting = false
+
+// Prevent duplicate background instances on Windows
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
+}
 
 let state = {
   config: loadConfig(),
@@ -20,7 +36,25 @@ let state = {
   syncStatus: 'idle',
   lastSyncError: null,
   nextScanAt: null,
+  autoStartSupported: process.platform === 'win32',
+  isPackaged: app.isPackaged,
   activityLog: [],
+}
+
+function applyAutoStartSetting(enabled) {
+  if (process.platform !== 'win32') return
+  try {
+    // Only register Windows startup entry cleanly when packaged as .exe (avoids launching raw electron.exe in dev)
+    if (app.isPackaged) {
+      app.setLoginItemSettings({
+        openAtLogin: Boolean(enabled),
+        path: process.execPath,
+        args: ['--hidden'],
+      })
+    }
+  } catch (err) {
+    addLog(`Could not update Windows boot auto-start: ${err.message}`, 'warn')
+  }
 }
 
 function addLog(text, type = 'info') {
@@ -45,8 +79,11 @@ function updateTrayTooltip() {
   tray.setToolTip(`Sovira PC Doctor — Health: ${score} (${status})`)
 }
 
-// Create a crisp 16x16 SVG data URL tray icon without needing binary asset files
-function createTrayIcon() {
+function getAppIcon() {
+  const pngPath = path.join(__dirname, 'build', 'icon.png')
+  if (fs.existsSync(pngPath)) {
+    return nativeImage.createFromPath(pngPath)
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
     <rect width="32" height="32" rx="8" fill="#2563EB"/>
     <path d="M16 5 L25 9 V16 C25 21.5 21.2 25.8 16 27.5 C10.8 25.8 7 21.5 7 16 V9 Z" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
@@ -204,36 +241,8 @@ async function pollCommands() {
   }
 }
 
-function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 480,
-    height: 760,
-    minWidth: 420,
-    minHeight: 640,
-    backgroundColor: '#070B14',
-    title: 'Sovira PC Doctor',
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  })
-
-  mainWindow.loadFile(path.join(__dirname, 'src', 'renderer', 'index.html'))
-
-  // Minimize to Windows system tray when closed so 60-second monitoring stays running
-  mainWindow.on('close', (event) => {
-    if (!isQuitting) {
-      event.preventDefault()
-      mainWindow.hide()
-    }
-  })
-}
-
-function createSystemTray() {
-  tray = new Tray(createTrayIcon())
-  const menu = Menu.buildFromTemplate([
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
     {
       label: 'Open Sovira PC Doctor',
       click: () => {
@@ -259,6 +268,23 @@ function createSystemTray() {
     },
     { type: 'separator' },
     {
+      label: 'Start automatically with Windows',
+      type: 'checkbox',
+      checked: state.config.autoStart !== false,
+      click: (menuItem) => {
+        state.config = saveConfig({ autoStart: menuItem.checked })
+        applyAutoStartSetting(menuItem.checked)
+        addLog(
+          menuItem.checked
+            ? 'Auto-start on Windows boot enabled'
+            : 'Auto-start on Windows boot disabled',
+          'info'
+        )
+        broadcastState()
+      },
+    },
+    { type: 'separator' },
+    {
       label: 'Quit Agent',
       click: () => {
         isQuitting = true
@@ -266,7 +292,40 @@ function createSystemTray() {
       },
     },
   ])
-  tray.setContextMenu(menu)
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 480,
+    height: 780,
+    minWidth: 420,
+    minHeight: 640,
+    show: !START_HIDDEN,
+    backgroundColor: '#070B14',
+    title: 'Sovira PC Doctor',
+    icon: getAppIcon(),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+
+  mainWindow.loadFile(path.join(__dirname, 'src', 'renderer', 'index.html'))
+
+  // Minimize to Windows system tray when closed so 60-second monitoring stays running
+  mainWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault()
+      mainWindow.hide()
+    }
+  })
+}
+
+function createSystemTray() {
+  tray = new Tray(getAppIcon().resize({ width: 16, height: 16 }))
+  tray.setContextMenu(buildTrayMenu())
   tray.on('double-click', () => {
     if (mainWindow) {
       mainWindow.show()
@@ -278,6 +337,20 @@ function createSystemTray() {
 
 // --- IPC Handlers ---
 ipcMain.handle('agent:get-state', () => state)
+
+ipcMain.handle('agent:set-auto-start', (_event, enabled) => {
+  state.config = saveConfig({ autoStart: Boolean(enabled) })
+  applyAutoStartSetting(state.config.autoStart)
+  if (tray) tray.setContextMenu(buildTrayMenu())
+  addLog(
+    state.config.autoStart
+      ? 'Auto-start on Windows boot enabled'
+      : 'Auto-start on Windows boot disabled',
+    'info'
+  )
+  broadcastState()
+  return state
+})
 
 ipcMain.handle('agent:update-server-url', (_event, url) => {
   const cleaned = String(url || '').trim().replace(/\/$/, '')
@@ -336,6 +409,8 @@ ipcMain.handle('agent:clean-junk', async () => {
 })
 
 app.whenReady().then(() => {
+  // Enable Windows boot auto-start automatically when installed as .exe
+  applyAutoStartSetting(state.config.autoStart !== false)
   createWindow()
   createSystemTray()
 
@@ -346,5 +421,5 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  // Keep running in system tray on Windows
+  // Keep running silently in system tray on Windows
 })

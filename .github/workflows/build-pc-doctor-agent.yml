@@ -1,0 +1,50 @@
+name: Build & Release Sovira PC Doctor Windows Installer
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/pc-doctor-agent/**'
+      - '.github/workflows/build-pc-doctor-agent.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/pc-doctor-agent
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build 1-Click Sovira-PC-Doctor-Setup.exe
+        run: npm run build:exe
+
+      - name: Publish Sovira-PC-Doctor-Setup.exe to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pc-doctor-latest
+          name: Sovira PC Doctor Windows Agent (Latest)
+          body: |
+            1-Click Windows installer for **Sovira PC Doctor**.
+            - Automatically monitors CPU, RAM, disk space, startup apps, and temp files every 60 seconds.
+            - Starts silently in the Windows System Tray on boot.
+            - Pairs securely to `sovira.com.ng/pc-doctor-app` / `pc-doctor.sovira.com.ng` via a 6-character owner code.
+          files: apps/pc-doctor-agent/dist/Sovira-PC-Doctor-Setup.exe
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -80,3 +80,9 @@ CREATE POLICY "Users manage own PC commands"
   FOR ALL
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
+
+-- Explicit table grants for Supabase roles (RLS still enforces per-user isolation)
+GRANT USAGE ON SCHEMA public TO authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.pc_doctor_pairing_codes TO authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.pc_doctor_devices TO authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.pc_doctor_commands TO authenticated, service_role;

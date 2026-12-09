@@ -1,13 +1,54 @@
 {
   "name": "sovira-pc-doctor-agent",
   "version": "1.0.0",
-  "description": "Sovira PC Doctor Windows Desktop Agent (Electron) — 60s health checks, junk cleaner & remote iPhone control",
+  "description": "Sovira PC Doctor Windows Desktop Agent — 60s health checks, junk cleaner & iPhone remote control",
+  "author": "Sovira (Dorvas Technologies)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "build:exe": "electron-builder --win nsis",
     "scan:cli": "node -e \"require('./src/scanner').runSystemScan().then(r => console.log(JSON.stringify(r, null, 2)))\""
   },
+  "build": {
+    "appId": "ng.com.sovira.pcdoctor",
+    "productName": "Sovira PC Doctor",
+    "copyright": "Copyright © 2026 Sovira (Dorvas Technologies)",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Sovira-PC-Doctor-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sovira PC Doctor",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  },
   "devDependencies": {
-    "electron": "^35.2.0"
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
   }
 }

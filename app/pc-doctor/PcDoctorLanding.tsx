@@ -25,6 +25,7 @@ import {
   MessageCircle,
   Sparkles,
   X,
+  Download,
 } from 'lucide-react'
 
 const DASHBOARD_APP_URL =
@@ -286,15 +287,20 @@ export default function PcDoctorLanding() {
                   </span>
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
                   <a
                     href={DASHBOARD_APP_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-sm font-semibold text-cyan-400 hover:text-cyan-300 transition-colors"
                   >
-                    Already have an account? Open pc-doctor.sovira.com.ng
+                    Open Remote Dashboard
                     <ArrowRight className="w-4 h-4" />
+                  </a>
+                  <a
+                    href="/api/pc-doctor/download"
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+                  >
+                    <Download className="w-4 h-4 text-blue-400" />
+                    Download Windows Agent (.exe)
                   </a>
                 </div>
               </div>
@@ -851,12 +857,17 @@ export default function PcDoctorLanding() {
                 </p>
                 <a
                   href={`${DASHBOARD_APP_URL}?email=${encodeURIComponent(trialForm.email)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-500 py-3.5 px-5 text-sm font-bold text-white"
                 >
-                  Open pc-doctor.sovira.com.ng
+                  Open PC Doctor Dashboard
                   <ArrowRight className="w-4 h-4" />
+                </a>
+                <a
+                  href="/api/pc-doctor/download"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-800 hover:bg-slate-700 py-3 px-5 text-xs font-bold text-cyan-300"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Sovira-PC-Doctor-Setup.exe (Windows)
                 </a>
                 <a
                   href={schoolWhatsappUrl}

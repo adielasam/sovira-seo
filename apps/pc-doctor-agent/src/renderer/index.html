@@ -123,7 +123,10 @@
       <section class="card log-card">
         <div class="row-between">
           <span class="section-title">Background Activity</span>
-          <span class="muted-xs">Runs in system tray</span>
+          <label class="toggle-wrap">
+            <input id="autoStartToggle" type="checkbox" checked />
+            <span>Auto-start on boot</span>
+          </label>
         </div>
         <ul id="activityList" class="log-list"></ul>
       </section>

@@ -28,6 +28,7 @@ const els = {
   startupCount: document.getElementById('startupCount'),
   startupList: document.getElementById('startupList'),
   activityList: document.getElementById('activityList'),
+  autoStartToggle: document.getElementById('autoStartToggle'),
 }
 
 const CIRCUMFERENCE = 2 * Math.PI * 64 // 402.12
@@ -66,6 +67,10 @@ function renderState(state) {
     els.connectedBar.classList.add('hidden')
     els.connectionPill.textContent = 'Not Paired'
     els.connectionPill.className = 'pill pill-locked'
+  }
+
+  if (els.autoStartToggle) {
+    els.autoStartToggle.checked = config.autoStart !== false
   }
 
   // Buttons state
@@ -181,6 +186,13 @@ els.cleanJunkBtn.addEventListener('click', async () => {
   const { state: newState } = await window.soviraAgent.cleanJunk()
   renderState(newState)
 })
+
+if (els.autoStartToggle) {
+  els.autoStartToggle.addEventListener('change', async () => {
+    const newState = await window.soviraAgent.setAutoStart(els.autoStartToggle.checked)
+    renderState(newState)
+  })
+}
 
 window.soviraAgent.onStateUpdate(renderState)
 window.soviraAgent.getState().then(renderState)

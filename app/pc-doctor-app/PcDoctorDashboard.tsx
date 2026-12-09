@@ -28,6 +28,7 @@ import {
   Check,
   X,
   Unplug,
+  Download,
 } from 'lucide-react'
 import {
   HealthRing,
@@ -768,14 +769,24 @@ export default function PcDoctorDashboard() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={openPairingModal}
-              className="w-full min-h-[60px] rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white font-extrabold text-base shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
-            >
-              <Plus className="w-5 h-5" />
-              Connect New Windows PC
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={openPairingModal}
+                className="w-full min-h-[60px] rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white font-extrabold text-base shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Plus className="w-5 h-5" />
+                Connect New PC
+              </button>
+
+              <a
+                href="/api/pc-doctor/download"
+                className="w-full min-h-[60px] rounded-2xl bg-[#0F172A] hover:bg-slate-800 border border-slate-700 active:scale-[0.98] text-cyan-300 font-extrabold text-sm flex items-center justify-center gap-2 transition-all"
+              >
+                <Download className="w-5 h-5" />
+                Download Windows Agent (.exe)
+              </a>
+            </div>
 
             {pcs.length > 2 && (
               <div className="relative">
@@ -969,7 +980,14 @@ export default function PcDoctorDashboard() {
 
                 <ol className="space-y-2 text-xs text-slate-300 bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
                   <li>
-                    1. Open <strong>Sovira PC Doctor Agent</strong> on the Windows PC.
+                    1. Download &amp; double-click{' '}
+                    <a
+                      href="/api/pc-doctor/download"
+                      className="text-cyan-300 font-bold underline hover:text-white"
+                    >
+                      Sovira-PC-Doctor-Setup.exe
+                    </a>{' '}
+                    on the Windows PC (1-click install, auto-starts on boot).
                   </li>
                   <li>
                     2. Enter{' '}
