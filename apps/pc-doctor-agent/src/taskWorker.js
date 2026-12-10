@@ -1,0 +1,45 @@
+const { parentPort, workerData } = require('worker_threads')
+const { runSystemScan } = require('./scanner')
+const { runDeepStorageScan, scanSpaceConsumingApps } = require('./storageDoctor')
+const {
+  cleanTempJunk,
+  cleanApprovedItems,
+  cleanSingleAppCache,
+} = require('./actions')
+
+async function run() {
+  const { task, args = [] } = workerData || {}
+  let result
+
+  switch (task) {
+    case 'runSystemScan':
+      result = await runSystemScan(...args)
+      break
+    case 'runDeepStorageScan':
+      result = await runDeepStorageScan(...args)
+      break
+    case 'scanSpaceConsumingApps':
+      result = await scanSpaceConsumingApps(...args)
+      break
+    case 'cleanTempJunk':
+      result = await cleanTempJunk(...args)
+      break
+    case 'cleanApprovedItems':
+      result = await cleanApprovedItems(...args)
+      break
+    case 'cleanSingleAppCache':
+      result = cleanSingleAppCache(...args)
+      break
+    default:
+      throw new Error(`Unknown worker task: ${task}`)
+  }
+
+  parentPort.postMessage({ ok: true, result })
+}
+
+run().catch((err) => {
+  parentPort.postMessage({
+    ok: false,
+    error: err && err.message ? err.message : String(err),
+  })
+})

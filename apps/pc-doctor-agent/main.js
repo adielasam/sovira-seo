@@ -3,15 +3,9 @@ const path = require('path')
 const fs = require('fs')
 const localDb = require('./src/localDb')
 const { loadConfig, saveConfig, clearPairing } = require('./src/config')
-const { runSystemScan, getSystemIdentity } = require('./src/scanner')
-const {
-  cleanTempJunk,
-  cleanApprovedItems,
-  cleanSingleAppCache,
-  launchAppUninstaller,
-  restartWindowsPc,
-} = require('./src/actions')
-const { runDeepStorageScan, scanSpaceConsumingApps } = require('./src/storageDoctor')
+const { getSystemIdentity } = require('./src/scanner')
+const { launchAppUninstaller, restartWindowsPc } = require('./src/actions')
+const { runInWorker } = require('./src/workerRunner')
 const { initAutoUpdater, createInitialUpdateState } = require('./src/autoUpdater')
 
 const SCAN_INTERVAL_MS = 60 * 1000 // Local SQLite health scan every 60 seconds
@@ -211,7 +205,7 @@ async function executeRemoteCommands(commands = []) {
       if (cmd.type === 'scan' && payload.mode === 'deep_storage') {
         state.deepScanning = true
         broadcastState()
-        const report = await runDeepStorageScan()
+        const report = await runInWorker('runDeepStorageScan')
         state.storageReport = report
         localDb.saveCachedJson('latest_storage_report', report)
         state.deepScanning = false
@@ -401,7 +395,7 @@ async function performScan(triggerBackgroundSync = true) {
   broadcastState()
 
   try {
-    const metrics = await runSystemScan(state.storageReport)
+    const metrics = await runInWorker('runSystemScan', [state.storageReport])
     state.metrics = metrics
     state.nextScanAt = new Date(Date.now() + SCAN_INTERVAL_MS).toISOString()
 
@@ -425,9 +419,9 @@ async function runQuickCleanFlow(mode = 'clean_junk') {
   broadcastState()
   const healthBefore = state.metrics ? state.metrics.healthScore : null
   try {
-    const cleanRes = await cleanTempJunk()
+    const cleanRes = await runInWorker('cleanTempJunk')
     if (state.storageReport) {
-      state.storageReport = await runDeepStorageScan()
+      state.storageReport = await runInWorker('runDeepStorageScan')
       localDb.saveCachedJson('latest_storage_report', state.storageReport)
     }
     const freshMetrics = await performScan(false)
@@ -473,8 +467,8 @@ async function runApprovedCleanupFlow(payload, mode = 'deep_clean') {
   broadcastState()
   const healthBefore = state.metrics ? state.metrics.healthScore : null
   try {
-    const cleanRes = await cleanApprovedItems(payload || {})
-    state.storageReport = await runDeepStorageScan()
+    const cleanRes = await runInWorker('cleanApprovedItems', [payload || {}])
+    state.storageReport = await runInWorker('runDeepStorageScan')
     localDb.saveCachedJson('latest_storage_report', state.storageReport)
     const freshMetrics = await performScan(false)
     const healthAfter = freshMetrics.healthScore
@@ -614,7 +608,7 @@ function createWindow() {
     height: 720,
     minWidth: 840,
     minHeight: 580,
-    show: !START_HIDDEN,
+    show: false,
     backgroundColor: '#f3f6fb',
     title: 'Sovira PC Doctor',
     icon: getAppIcon(),
@@ -624,6 +618,14 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  })
+
+  // Show only once HTML/CSS has painted — eliminates the blank white screen on launch
+  mainWindow.once('ready-to-show', () => {
+    if (!START_HIDDEN && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show()
+      mainWindow.focus()
+    }
   })
 
   mainWindow.loadFile(path.join(__dirname, 'src', 'renderer', 'index.html'))
@@ -719,7 +721,7 @@ ipcMain.handle('agent:deep-storage-scan', async () => {
   broadcastState()
   addLog('Running deep scan for junk, caches & duplicate files...', 'info')
   try {
-    const report = await runDeepStorageScan()
+    const report = await runInWorker('runDeepStorageScan')
     state.storageReport = report
     localDb.saveCachedJson('latest_storage_report', report)
     addLog(
@@ -744,7 +746,7 @@ ipcMain.handle('agent:scan-apps', async () => {
   broadcastState()
   addLog('Scanning space-consuming Windows apps & AppData folders...', 'info')
   try {
-    const report = await scanSpaceConsumingApps()
+    const report = await runInWorker('scanSpaceConsumingApps')
     state.spaceApps = report
     localDb.saveCachedJson('latest_space_apps', report)
     addLog(`Detected ${report.apps.length} space-consuming apps (${report.totalMeasuredMb} MB tracked)`, 'success')
@@ -761,8 +763,8 @@ ipcMain.handle('agent:clean-app-cache', async (_event, { appDataPath, appName })
   broadcastState()
   const healthBefore = state.metrics ? state.metrics.healthScore : null
   try {
-    const res = cleanSingleAppCache(appDataPath, appName)
-    state.spaceApps = await scanSpaceConsumingApps()
+    const res = await runInWorker('cleanSingleAppCache', [appDataPath, appName])
+    state.spaceApps = await runInWorker('scanSpaceConsumingApps')
     localDb.saveCachedJson('latest_space_apps', state.spaceApps)
     const freshMetrics = await performScan(false)
     const healthAfter = freshMetrics.healthScore
@@ -857,15 +859,20 @@ app.whenReady().then(async () => {
   })
   updaterController.startSchedule()
 
-  // Initial local scan immediately (zero internet dependency), then non-blocking sync loops
-  await performScan(true)
-  void scanSpaceConsumingApps()
-    .then((apps) => {
-      state.spaceApps = apps
-      localDb.saveCachedJson('latest_space_apps', apps)
-      broadcastState()
-    })
-    .catch(() => {})
+  // Let the dashboard finish painting immediately from SQLite cache, then run scans in worker threads
+  setTimeout(() => {
+    void performScan(true).catch(() => {})
+  }, 600)
+
+  setTimeout(() => {
+    void runInWorker('scanSpaceConsumingApps')
+      .then((apps) => {
+        state.spaceApps = apps
+        localDb.saveCachedJson('latest_space_apps', apps)
+        broadcastState()
+      })
+      .catch(() => {})
+  }, 2200)
 
   setInterval(() => void performScan(true), SCAN_INTERVAL_MS)
   setInterval(() => void syncPendingToCloud(), SYNC_INTERVAL_MS)
