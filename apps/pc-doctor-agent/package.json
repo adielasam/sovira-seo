@@ -1,6 +1,6 @@
 {
   "name": "sovira-pc-doctor-agent",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Sovira PC Doctor Windows Desktop Agent — 60s health checks, junk cleaner & iPhone remote control",
   "author": "Sovira (Dorvas Technologies)",
   "main": "main.js",
@@ -13,6 +13,12 @@
     "appId": "ng.com.sovira.pcdoctor",
     "productName": "Sovira PC Doctor",
     "copyright": "Copyright © 2026 Sovira (Dorvas Technologies)",
+    "compression": "maximum",
+    "asar": true,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "afterPack": "scripts/afterPack.js",
     "publish": [
       {
         "provider": "github",
@@ -30,7 +36,11 @@
       "preload.js",
       "src/**/*",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!**/README.md",
+      "!**/CHANGELOG.md"
     ],
     "win": {
       "target": [
@@ -52,7 +62,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Sovira PC Doctor",
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     }
   },
   "devDependencies": {
