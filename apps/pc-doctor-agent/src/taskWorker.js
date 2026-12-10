@@ -5,6 +5,9 @@ const {
   cleanTempJunk,
   cleanApprovedItems,
   cleanSingleAppCache,
+  boostSystemMemory,
+  endUserProcess,
+  setStartupAppEnabled,
 } = require('./actions')
 
 async function run() {
@@ -29,6 +32,15 @@ async function run() {
       break
     case 'cleanSingleAppCache':
       result = cleanSingleAppCache(...args)
+      break
+    case 'boostSystemMemory':
+      result = await boostSystemMemory(...args)
+      break
+    case 'endUserProcess':
+      result = await endUserProcess(...args)
+      break
+    case 'setStartupAppEnabled':
+      result = await setStartupAppEnabled(...args)
       break
     default:
       throw new Error(`Unknown worker task: ${task}`)

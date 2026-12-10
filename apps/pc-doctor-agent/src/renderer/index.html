@@ -30,39 +30,72 @@
               </svg>
             </div>
             <div>
-              <h1>Sovira PC Doctor</h1>
+              <div class="brand-title-row">
+                <h1>Sovira PC Doctor</h1>
+                <span id="ownerPlanBadge" class="pro-badge hidden">Pro Forever</span>
+              </div>
               <p id="pcIdentity">Windows Desktop App</p>
             </div>
           </div>
 
           <div id="offlineSideBadge" class="sync-badge sync-local">
             <span class="dot"></span>
-            <span id="connectionPill">Local Offline-First</span>
+            <span id="connectionPill">Active on This PC</span>
           </div>
         </div>
 
         <nav class="nav-list" aria-label="Primary Navigation">
           <button type="button" class="nav-item active" data-tab="overview">
-            <span class="nav-icon">◉</span>
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3L19 6V12C19 16.5 16 19.9 12 21.5C8 19.9 5 16.5 5 12V6L12 3Z"/>
+                <path d="M9.5 12L11.2 13.8L15 9.8"/>
+              </svg>
+            </span>
             <span>PC Health</span>
           </button>
           <button type="button" class="nav-item" data-tab="cleanup">
-            <span class="nav-icon">🧹</span>
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6H21"/>
+                <path d="M8 6V4H16V6"/>
+                <path d="M19 6L18 20H6L5 6"/>
+                <path d="M10 11V16"/>
+                <path d="M14 11V16"/>
+              </svg>
+            </span>
             <span>Junk &amp; Duplicates</span>
             <span id="navJunkBadge" class="nav-pill hidden">0 MB</span>
           </button>
           <button type="button" class="nav-item" data-tab="apps">
-            <span class="nav-icon">📦</span>
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+                <rect x="13" y="3" width="8" height="8" rx="1.5"/>
+                <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+                <rect x="13" y="13" width="8" height="8" rx="1.5"/>
+              </svg>
+            </span>
             <span>Space-Consuming Apps</span>
             <span id="navAppsBadge" class="nav-pill hidden">0</span>
           </button>
           <button type="button" class="nav-item" data-tab="history">
-            <span class="nav-icon">🗄</span>
-            <span>SQLite History &amp; Logs</span>
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <polyline points="12 7 12 12 15.5 14"/>
+              </svg>
+            </span>
+            <span>Cleanup History</span>
             <span id="navPendingBadge" class="nav-pill nav-pill-amber hidden">0</span>
           </button>
           <button type="button" class="nav-item" data-tab="settings">
-            <span class="nav-icon">⚙</span>
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </span>
             <span>Cloud Sync &amp; Settings</span>
           </button>
         </nav>
@@ -70,10 +103,10 @@
         <div class="sidebar-footer">
           <div class="sqlite-box">
             <div class="row-between-tight">
-              <strong>Local SQLite Vault</strong>
-              <span id="sidebarPendingText" class="muted-xs">0 pending</span>
+              <strong>Offline Protection</strong>
+              <span id="sidebarPendingText" class="muted-xs">Up to date</span>
             </div>
-            <p class="muted-xs">100% offline-ready storage &amp; history</p>
+            <p class="muted-xs">Works 100% offline • Auto-syncs</p>
           </div>
           <label class="toggle-wrap">
             <input id="autoStartToggle" type="checkbox" checked />
@@ -131,6 +164,7 @@
             </div>
             <div class="head-actions">
               <button id="scanNowBtn" type="button" class="btn btn-primary">Scan Now</button>
+              <button id="boostRamBtn" type="button" class="btn btn-teal">Boost RAM</button>
               <button id="cleanJunkBtn" type="button" class="btn btn-emerald">Clean Junk</button>
               <button id="quickDeepCleanBtn" type="button" class="btn btn-indigo">Deep Clean</button>
             </div>
@@ -150,7 +184,7 @@
                 </div>
               </div>
               <div id="scoreStatusBadge" class="status-badge">Scanning...</div>
-              <p class="muted-xs">Score improves immediately when junk &amp; duplicates are permanently removed.</p>
+              <p id="scoreHintText" class="muted-xs">Score improves immediately when junk, duplicates &amp; memory are optimized.</p>
             </div>
 
             <!-- C: Drive & Lifetime Reclaimed Summary -->
@@ -202,13 +236,30 @@
             </div>
           </div>
 
+          <!-- Running Memory & CPU Hogs -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Running Memory &amp; CPU Hogs</span>
+                <p class="muted-xs">Safely close heavy non-system apps to immediately speed up your PC.</p>
+              </div>
+              <span id="processCount" class="pill pill-neutral">0 active</span>
+            </div>
+            <div id="processList" class="process-list">
+              <div class="empty-note">Scanning running Windows processes...</div>
+            </div>
+          </div>
+
           <!-- Startup Apps -->
           <div class="card">
             <div class="row-between">
-              <span class="section-title">Windows Startup Programs</span>
+              <div>
+                <span class="section-title">Windows Startup Programs</span>
+                <p class="muted-xs">Disable unnecessary apps from auto-launching when Windows starts.</p>
+              </div>
               <span id="startupCount" class="pill pill-neutral">0 apps</span>
             </div>
-            <div id="startupList" class="chip-list"></div>
+            <div id="startupList" class="startup-list"></div>
           </div>
         </section>
 
@@ -286,12 +337,12 @@
           </div>
         </section>
 
-        <!-- VIEW 4: SQLITE HISTORY & LOGS -->
+        <!-- VIEW 4: CLEANUP HISTORY -->
         <section id="tab-history" class="tab-panel hidden">
           <div class="page-head">
             <div>
-              <h2>Local SQLite History &amp; Audit Logs</h2>
-              <p id="historySyncMeta" class="muted-sm">Stored locally on this PC; syncs cleanly to Supabase when online.</p>
+              <h2>Cleanup &amp; Health History</h2>
+              <p id="historySyncMeta" class="muted-sm">Saved securely on this PC; syncs automatically to Sovira Cloud when online.</p>
             </div>
             <div class="head-actions">
               <button id="syncNowHistoryBtn" type="button" class="btn btn-primary">Sync Now</button>
@@ -300,7 +351,7 @@
 
           <div class="card">
             <div class="row-between">
-              <span class="section-title">Permanent Cleanup History (SQLite)</span>
+              <span class="section-title">Permanent Cleanup History</span>
               <span id="cleanLogCount" class="pill pill-neutral">0 logs</span>
             </div>
             <div id="cleanLogsTable" class="history-list">
@@ -310,7 +361,7 @@
 
           <div class="card">
             <div class="row-between">
-              <span class="section-title">Health Scan History (SQLite)</span>
+              <span class="section-title">Health Scan History</span>
               <span id="scanHistoryCount" class="pill pill-neutral">0 scans</span>
             </div>
             <div id="scanHistoryTable" class="history-list">
@@ -320,7 +371,7 @@
 
           <div class="card">
             <div class="row-between">
-              <span class="section-title">Agent Activity Log</span>
+              <span class="section-title">Recent Activity</span>
             </div>
             <ul id="activityList" class="log-list"></ul>
           </div>
@@ -331,13 +382,16 @@
           <div class="page-head">
             <div>
               <h2>Cloud Sync &amp; Desktop Settings</h2>
-              <p class="muted-sm">Optional remote pairing to Sovira Cloud &amp; local SQLite storage diagnostics.</p>
+              <p class="muted-sm">Connect your Sovira account for remote monitoring and manage automatic updates.</p>
             </div>
           </div>
 
           <section id="connectedBar" class="card connected-bar hidden">
             <div>
-              <strong id="connectedPcName">Connected PC</strong>
+              <div class="connected-title-row">
+                <strong id="connectedPcName">Connected PC</strong>
+                <span id="settingsProBadge" class="pro-badge hidden">Pro Forever</span>
+              </div>
               <div id="connectedOwner" class="muted-sm">Background sync enabled when internet is available</div>
             </div>
             <div class="head-actions">
@@ -350,7 +404,7 @@
             <div class="lock-banner">
               <strong>Optional Cloud &amp; iPhone Sync</strong>
               <span>
-                The app works 100% offline. Enter a 6-character pairing code from <code>sovira.com.ng/pc-doctor-app</code> only if you want background Supabase sync &amp; mobile control.
+                Works 100% offline. Enter a 6-character pairing code from <code>sovira.com.ng/pc-doctor-app</code> only if you want automatic Sovira Cloud sync &amp; remote mobile control.
               </span>
             </div>
 
@@ -364,13 +418,16 @@
               class="code-input"
             />
 
-            <label class="field-label" for="serverInput">Sovira Server URL</label>
-            <input
-              id="serverInput"
-              type="url"
-              placeholder="https://www.sovira.com.ng"
-              class="text-input"
-            />
+            <details class="advanced-details">
+              <summary>Advanced Server Settings</summary>
+              <label class="field-label" for="serverInput">Sovira Server URL</label>
+              <input
+                id="serverInput"
+                type="url"
+                placeholder="https://www.sovira.com.ng"
+                class="text-input"
+              />
+            </details>
 
             <div id="pairError" class="error-box hidden"></div>
 
@@ -390,20 +447,20 @@
               </div>
             </div>
             <div class="kv-grid">
-              <div><span class="muted-xs">Installed Version</span><strong id="appVersionText">v1.1.0</strong></div>
+              <div><span class="muted-xs">Installed Version</span><strong id="appVersionText">v1.2.0</strong></div>
               <div><span class="muted-xs">Update Status</span><strong id="updateStatusText">Automatic updates enabled</strong></div>
               <div><span class="muted-xs">Last Update Check</span><strong id="updateLastCheckedText">Pending</strong></div>
-              <div><span class="muted-xs">Update Channel</span><strong>GitHub Releases (Auto-download)</strong></div>
+              <div><span class="muted-xs">Update Channel</span><strong>Sovira Automatic Updates</strong></div>
             </div>
           </div>
 
           <div class="card">
-            <span class="section-title">Local Offline Storage (SQLite)</span>
+            <span class="section-title">Local Backup &amp; Sync</span>
             <div class="kv-grid">
-              <div><span class="muted-xs">SQLite Database File</span><strong id="dbPathText">--</strong></div>
-              <div><span class="muted-xs">Pending Unsynced Records</span><strong id="pendingCountText">0</strong></div>
+              <div><span class="muted-xs">Local Backup Location</span><strong id="dbPathText">--</strong></div>
+              <div><span class="muted-xs">Cloud Sync Queue</span><strong id="pendingCountText">All records up to date</strong></div>
               <div><span class="muted-xs">Last Cloud Sync</span><strong id="lastSyncText">Never</strong></div>
-              <div><span class="muted-xs">Packaged Windows Mode</span><strong id="packagedText">--</strong></div>
+              <div><span class="muted-xs">App Mode</span><strong id="packagedText">--</strong></div>
             </div>
           </div>
         </section>

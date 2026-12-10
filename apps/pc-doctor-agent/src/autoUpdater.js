@@ -1,7 +1,7 @@
 function createInitialUpdateState(currentVersion) {
   return {
     status: 'idle',
-    currentVersion: currentVersion || '1.1.0',
+    currentVersion: currentVersion || '1.2.0',
     availableVersion: null,
     downloadPercent: 0,
     lastCheckedAt: null,
@@ -23,7 +23,7 @@ function isNetworkError(err) {
 }
 
 function initAutoUpdater({ app, net, onUpdate, onLog, onBeforeQuitForInstall }) {
-  let state = createInitialUpdateState(typeof app?.getVersion === 'function' ? app.getVersion() : '1.1.0')
+  let state = createInitialUpdateState(typeof app?.getVersion === 'function' ? app.getVersion() : '1.2.0')
   let updater = null
   let initialized = false
 
@@ -166,7 +166,7 @@ function initAutoUpdater({ app, net, onUpdate, onLog, onBeforeQuitForInstall }) 
       emit({
         status: 'checking',
         lastCheckedAt: new Date().toISOString(),
-        message: 'Checking GitHub Releases for updates...',
+        message: 'Checking Sovira for updates...',
       })
       await inst.checkForUpdates()
       if (manual && state.status === 'up_to_date') {

@@ -4,6 +4,43 @@ const path = require('path')
 const { execFile } = require('child_process')
 const { getBrowserCacheDirs, getAppCacheDirs, getCrashDumpDirs, measureRecycleBin } = require('./storageDoctor')
 
+const PROTECTED_PROCESS_NAMES = new Set([
+  'system',
+  'idle',
+  'registry',
+  'smss',
+  'csrss',
+  'wininit',
+  'winlogon',
+  'services',
+  'lsass',
+  'svchost',
+  'dwm',
+  'explorer',
+  'fontdrvhost',
+  'sihost',
+  'ctfmon',
+  'taskhostw',
+  'runtimebroker',
+  'searchhost',
+  'startmenuexperiencehost',
+  'shellexperiencehost',
+  'securityhealthservice',
+  'msmpeng',
+  'nissrv',
+  'audiodg',
+  'spoolsv',
+  'memory compression',
+  'wudfhost',
+  'dashost',
+  'conhost',
+  'winmgmt',
+  'wmiprvse',
+  'dllhost',
+  'sovira pc doctor',
+  'electron',
+])
+
 function runPowerShell(script, timeoutMs = 8000) {
   return new Promise((resolve) => {
     execFile(
@@ -73,34 +110,151 @@ async function measureDisk() {
   return { diskTotalGb: 0, diskFreeGb: 0, diskUsagePercent: 0 }
 }
 
-// 4. Real Windows Startup Apps (Registry Run keys + User Startup folder)
+// 4. Real Windows Startup Apps (Registry Run keys + StartupApproved status + User Startup folder)
 async function measureStartupApps() {
-  if (process.platform !== 'win32') return { startupAppsCount: 0, startupApps: [] }
+  if (process.platform !== 'win32') {
+    return { startupAppsCount: 0, startupApps: [], startupItems: [] }
+  }
   const script = `
-    $apps = @()
-    foreach ($key in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run')) {
-      if (Test-Path $key) {
-        $props = (Get-ItemProperty $key).PSObject.Properties | Where-Object { $_.Name -notin @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider') }
-        foreach ($p in $props) { $apps += $p.Name }
+    $items = @()
+    $ignoreProps = @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider')
+    $approvedKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run'
+    $approvedProps = $null
+    if (Test-Path $approvedKey) {
+      $approvedProps = Get-ItemProperty $approvedKey -ErrorAction SilentlyContinue
+    }
+
+    $hkcuKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+    if (Test-Path $hkcuKey) {
+      $props = (Get-ItemProperty $hkcuKey).PSObject.Properties | Where-Object { $_.Name -notin $ignoreProps }
+      foreach ($p in $props) {
+        $enabled = $true
+        if ($approvedProps -and ($approvedProps.PSObject.Properties.Name -contains $p.Name)) {
+          $bytes = $approvedProps.($p.Name)
+          if ($bytes -is [byte[]] -and $bytes.Length -gt 0 -and (($bytes[0] -band 1) -eq 1)) {
+            $enabled = $false
+          }
+        }
+        $items += [PSCustomObject]@{
+          name = [string]$p.Name
+          location = 'HKCU'
+          command = [string]$p.Value
+          enabled = $enabled
+        }
       }
     }
+
+    $hklmKey = 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+    if (Test-Path $hklmKey) {
+      $props = (Get-ItemProperty $hklmKey).PSObject.Properties | Where-Object { $_.Name -notin $ignoreProps }
+      foreach ($p in $props) {
+        $items += [PSCustomObject]@{
+          name = [string]$p.Name
+          location = 'HKLM'
+          command = [string]$p.Value
+          enabled = $true
+        }
+      }
+    }
+
     $startupFolder = [Environment]::GetFolderPath('Startup')
     if (Test-Path $startupFolder) {
-      Get-ChildItem $startupFolder -File -ErrorAction SilentlyContinue | ForEach-Object { $apps += $_.BaseName }
+      Get-ChildItem $startupFolder -File -ErrorAction SilentlyContinue | ForEach-Object {
+        $items += [PSCustomObject]@{
+          name = [string]$_.BaseName
+          location = 'StartupFolder'
+          command = [string]$_.FullName
+          enabled = $true
+        }
+      }
     }
-    $apps | Select-Object -Unique | ConvertTo-Json -Compress
+
+    $items | Select-Object -First 30 | ConvertTo-Json -Compress
   `
   const out = await runPowerShell(script, 8000)
-  if (!out) return { startupAppsCount: 0, startupApps: [] }
+  if (!out) return { startupAppsCount: 0, startupApps: [], startupItems: [] }
   try {
     const parsed = JSON.parse(out)
-    const list = Array.isArray(parsed) ? parsed : typeof parsed === 'string' ? [parsed] : []
+    const rawList = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : []
+    const startupItems = rawList
+      .filter((item) => item && item.name)
+      .slice(0, 30)
+      .map((item) => {
+        const name = String(item.name)
+        const location = item.location === 'HKCU' || item.location === 'HKLM' ? item.location : 'StartupFolder'
+        const enabled = item.enabled !== false
+        const manageable = location === 'HKCU' && !/sovira/i.test(name)
+        return {
+          name,
+          location,
+          command: String(item.command || ''),
+          enabled,
+          manageable,
+        }
+      })
+
+    const enabledNames = Array.from(
+      new Set(startupItems.filter((item) => item.enabled).map((item) => item.name))
+    )
+
     return {
-      startupAppsCount: list.length,
-      startupApps: list.slice(0, 30),
+      startupAppsCount: enabledNames.length,
+      startupApps: enabledNames.slice(0, 30),
+      startupItems,
     }
   } catch {
-    return { startupAppsCount: 0, startupApps: [] }
+    return { startupAppsCount: 0, startupApps: [], startupItems: [] }
+  }
+}
+
+// 4b. Top Running Windows Processes by RAM Working Set
+async function getTopRunningProcesses() {
+  if (process.platform !== 'win32') return []
+  const script = `
+    Get-Process -ErrorAction SilentlyContinue |
+      Group-Object ProcessName |
+      ForEach-Object {
+        $wsSum = ($_.Group | Measure-Object -Property WorkingSet64 -Sum).Sum
+        $cpuSum = ($_.Group | Measure-Object -Property CPU -Sum).Sum
+        $topProc = $_.Group | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
+        [PSCustomObject]@{
+          name = [string]$_.Name
+          pid = [int]$topProc.Id
+          memoryMb = [math]::Round(($wsSum / 1MB), 1)
+          instances = [int]$_.Count
+          cpuSec = if ($null -ne $cpuSum) { [math]::Round($cpuSum, 1) } else { 0 }
+        }
+      } |
+      Sort-Object memoryMb -Descending |
+      Select-Object -First 12 |
+      ConvertTo-Json -Compress
+  `
+  const out = await runPowerShell(script, 5000)
+  if (!out) return []
+  try {
+    const parsed = JSON.parse(out)
+    const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : []
+    return list
+      .filter((p) => p && p.name)
+      .map((p) => {
+        const name = String(p.name)
+        const pid = Number(p.pid || 0)
+        const isProtected =
+          PROTECTED_PROCESS_NAMES.has(name.toLowerCase()) ||
+          pid <= 4 ||
+          pid === process.pid ||
+          pid === process.ppid
+        return {
+          name,
+          pid,
+          memoryMb: Number(p.memoryMb || 0),
+          instances: Number(p.instances || 1),
+          cpuSec: Number(p.cpuSec || 0),
+          protected: isProtected,
+        }
+      })
+  } catch {
+    return []
   }
 }
 
@@ -246,11 +400,12 @@ function computeHealthScore({
 }
 
 async function runSystemScan(storageReport = null) {
-  const [cpuUsagePercent, disk, startup, junk] = await Promise.all([
+  const [cpuUsagePercent, disk, startup, junk, topProcesses] = await Promise.all([
     measureCpuPercent(),
     measureDisk(),
     measureStartupApps(),
     measureQuickReclaimableJunk(),
+    getTopRunningProcesses(),
   ])
   const ram = measureRam()
 
@@ -278,6 +433,7 @@ async function runSystemScan(storageReport = null) {
     ...disk,
     ...startup,
     ...junk,
+    topProcesses,
     reclaimableTotalMb,
     scannedAt: new Date().toISOString(),
   }
@@ -294,6 +450,10 @@ function getSystemIdentity() {
 }
 
 module.exports = {
+  PROTECTED_PROCESS_NAMES,
+  measureRam,
+  measureStartupApps,
+  getTopRunningProcesses,
   computeHealthScore,
   runSystemScan,
   getSystemIdentity,

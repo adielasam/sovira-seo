@@ -10,6 +10,7 @@ const {
   getCrashDumpDirs,
   measureRecycleBin,
 } = require('./storageDoctor')
+const { PROTECTED_PROCESS_NAMES } = require('./scanner')
 
 function toMb(bytes) {
   return Number((bytes / 1024 ** 2).toFixed(1))
@@ -411,11 +412,216 @@ function restartWindowsPc() {
   })
 }
 
+function runPowerShellAction(script, envVars = {}, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        env: { ...process.env, ...envVars },
+        timeout: timeoutMs,
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          return reject(new Error(String(stderr || err.message || 'Windows command failed').trim()))
+        }
+        resolve(String(stdout || '').trim())
+      }
+    )
+  })
+}
+
+async function boostSystemMemory() {
+  const totalBytes = os.totalmem()
+  const beforeBytes = os.freemem()
+  const ramPercentBefore = Math.round(((totalBytes - beforeBytes) / totalBytes) * 100)
+
+  if (process.platform !== 'win32') {
+    return {
+      freedRamMb: 0,
+      trimmedCount: 0,
+      ramPercentBefore,
+      ramPercentAfter: ramPercentBefore,
+      message: 'RAM Boost is only supported on Windows.',
+    }
+  }
+
+  const protectedCsv = Array.from(PROTECTED_PROCESS_NAMES).join(',')
+  const script = `
+    $protected = @{}
+    foreach ($n in ($env:SOVIRA_PROTECTED_PROCS -split ',')) {
+      if ($n) { $protected[$n.Trim().ToLower()] = $true }
+    }
+    $selfPid = [int]$env:SOVIRA_SELF_PID
+    $parentPid = [int]$env:SOVIRA_PARENT_PID
+
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class SoviraMemHelper {
+  [DllImport("psapi.dll", SetLastError = true)]
+  public static extern bool EmptyWorkingSet(IntPtr hProcess);
+}
+"@ -ErrorAction SilentlyContinue
+
+    $trimmed = 0
+    foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
+      try {
+        if ($p.Id -le 4 -or $p.Id -eq $selfPid -or $p.Id -eq $parentPid) { continue }
+        $pname = ($p.ProcessName + '').ToLower()
+        if ($protected.ContainsKey($pname)) { continue }
+        $handle = $p.Handle
+        if ($handle -ne [IntPtr]::Zero -and [SoviraMemHelper]::EmptyWorkingSet($handle)) {
+          $trimmed++
+        }
+      } catch {
+        # Skip system/protected processes silently
+      }
+    }
+
+    [System.GC]::Collect()
+    [System.GC]::WaitForPendingFinalizers()
+    Write-Output $trimmed
+  `
+
+  let trimmedCount = 0
+  try {
+    const out = await runPowerShellAction(
+      script,
+      {
+        SOVIRA_PROTECTED_PROCS: protectedCsv,
+        SOVIRA_SELF_PID: String(process.pid),
+        SOVIRA_PARENT_PID: String(process.ppid || 0),
+      },
+      15000
+    )
+    trimmedCount = Math.max(0, parseInt(out.split(/\r?\n/).pop() || '0', 10) || 0)
+  } catch (err) {
+    throw new Error(`Could not trim background memory: ${err.message}`)
+  }
+
+  await new Promise((r) => setTimeout(r, 450))
+
+  const afterBytes = os.freemem()
+  const ramPercentAfter = Math.round(((totalBytes - afterBytes) / totalBytes) * 100)
+  const freedRamMb = Math.max(0, Math.round((afterBytes - beforeBytes) / 1024 ** 2))
+
+  const message =
+    freedRamMb > 0
+      ? `Boosted RAM — freed ${freedRamMb} MB across ${trimmedCount} background processes (RAM: ${ramPercentBefore}% -> ${ramPercentAfter}%).`
+      : `Trimmed working sets for ${trimmedCount} processes — RAM is compacted (${ramPercentAfter}% used). Close heavy apps below to free more memory.`
+
+  return {
+    freedRamMb,
+    trimmedCount,
+    ramPercentBefore,
+    ramPercentAfter,
+    message,
+  }
+}
+
+function endUserProcess(processName, pid) {
+  return new Promise((resolve, reject) => {
+    if (process.platform !== 'win32') {
+      return reject(new Error('Process control is only supported on Windows.'))
+    }
+    const rawName = String(processName || '').trim()
+    if (!rawName || !/^[A-Za-z0-9._ \-()]{1,100}$/.test(rawName)) {
+      return reject(new Error('Invalid process name.'))
+    }
+    const baseName = rawName.replace(/\.exe$/i, '').trim()
+    const numPid = Number(pid || 0)
+    if (
+      PROTECTED_PROCESS_NAMES.has(baseName.toLowerCase()) ||
+      numPid === process.pid ||
+      numPid === process.ppid ||
+      (numPid > 0 && numPid <= 4)
+    ) {
+      return reject(new Error(`"${baseName}" is a protected Windows system process and cannot be closed.`))
+    }
+
+    execFile(
+      'taskkill.exe',
+      ['/F', '/IM', `${baseName}.exe`],
+      { timeout: 10000, windowsHide: true },
+      (err, _stdout, stderr) => {
+        if (err) {
+          return reject(
+            new Error(String(stderr || err.message || `Could not close ${baseName}.`).trim())
+          )
+        }
+        resolve({
+          ended: true,
+          processName: baseName,
+          message: `Closed ${baseName} to free memory and CPU.`,
+        })
+      }
+    )
+  })
+}
+
+async function setStartupAppEnabled(name, enabled) {
+  if (process.platform !== 'win32') {
+    throw new Error('Startup management is only supported on Windows.')
+  }
+  const cleanName = String(name || '').trim()
+  if (!cleanName || /[\r\n`"$]/.test(cleanName)) {
+    throw new Error('Invalid startup program name.')
+  }
+  if (/sovira/i.test(cleanName)) {
+    throw new Error('Use the "Start on Windows boot" toggle in the sidebar for Sovira PC Doctor.')
+  }
+
+  const script = `
+    $name = $env:SOVIRA_STARTUP_NAME
+    $enable = $env:SOVIRA_STARTUP_ENABLED -eq '1'
+    $runKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+    $approvedKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run'
+
+    if (-not (Test-Path $runKey)) {
+      throw "Startup registry key not found."
+    }
+    $runProps = Get-ItemProperty $runKey -ErrorAction Stop
+    if (-not ($runProps.PSObject.Properties.Name -contains $name)) {
+      throw "Startup entry '$name' was not found in user startup settings."
+    }
+    if (-not (Test-Path $approvedKey)) {
+      New-Item -Path $approvedKey -Force | Out-Null
+    }
+    if ($enable) {
+      $bytes = [byte[]](0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+    } else {
+      $bytes = [byte[]](0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+    }
+    Set-ItemProperty -Path $approvedKey -Name $name -Value $bytes -Type Binary -Force
+    Write-Output "OK"
+  `
+
+  await runPowerShellAction(
+    script,
+    {
+      SOVIRA_STARTUP_NAME: cleanName,
+      SOVIRA_STARTUP_ENABLED: enabled ? '1' : '0',
+    },
+    10000
+  )
+
+  return {
+    name: cleanName,
+    enabled: Boolean(enabled),
+    message: `${enabled ? 'Enabled' : 'Disabled'} "${cleanName}" at Windows startup.`,
+  }
+}
+
 module.exports = {
   cleanDirectoryContents,
   cleanTempJunk,
   cleanApprovedItems,
   cleanSingleAppCache,
+  boostSystemMemory,
+  endUserProcess,
+  setStartupAppEnabled,
   launchAppUninstaller,
   restartWindowsPc,
 }

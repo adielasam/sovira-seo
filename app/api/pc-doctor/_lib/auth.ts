@@ -3,6 +3,31 @@ import { createAdminClient } from '@/lib/supabase/server'
 
 export const ONLINE_THRESHOLD_MS = 135 * 1000 // Online if heartbeat seen within last 2m 15s
 export const PAIRING_TTL_MS = 15 * 60 * 1000 // 15-minute expiry for pairing codes
+export const OWNER_PRO_FOREVER_EMAIL = 'adielasam2015@gmail.com'
+export const OWNER_PRO_FOREVER_USER_ID = 'f6e15a16-757b-4fa6-8b71-56254ebddfc5'
+
+export interface PcDoctorAccountPlan {
+  tier: 'pro_lifetime' | 'pro' | 'free'
+  label: string
+  isLifetime: boolean
+  expiresAt: null
+}
+
+export function isLifetimeProAccount(email?: string | null, userId?: string | null): boolean {
+  const normalizedEmail = String(email || '').trim().toLowerCase()
+  const normalizedId = String(userId || '').trim().toLowerCase()
+  return (
+    normalizedEmail === OWNER_PRO_FOREVER_EMAIL ||
+    normalizedId === OWNER_PRO_FOREVER_USER_ID
+  )
+}
+
+export function resolvePcDoctorPlan(email?: string | null, userId?: string | null): PcDoctorAccountPlan {
+  if (isLifetimeProAccount(email, userId)) {
+    return { tier: 'pro_lifetime', label: 'Pro Forever', isLifetime: true, expiresAt: null }
+  }
+  return { tier: 'pro', label: 'Sovira PC Doctor', isLifetime: false, expiresAt: null }
+}
 
 const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 

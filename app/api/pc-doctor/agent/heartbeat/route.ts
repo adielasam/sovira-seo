@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
-import { authenticateAgent, friendlyDbError } from '../../_lib/auth'
+import { authenticateAgent, friendlyDbError, resolvePcDoctorPlan } from '../../_lib/auth'
 
 export async function POST(req: Request) {
   try {
@@ -63,6 +63,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       pcName: auth.pc.name,
+      accountPlan: resolvePcDoctorPlan(null, auth.pc.user_id),
       commands: pending || [],
     })
   } catch (err) {

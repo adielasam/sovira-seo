@@ -51,6 +51,7 @@ let state = {
   deepScanning: false,
   appsScanning: false,
   cleaning: false,
+  boosting: false,
   syncing: false,
   isOnline: true,
   syncStatus: 'local_only',
@@ -96,6 +97,16 @@ function hydrateInitialState() {
   } catch (err) {
     // non-fatal on fresh launch
     console.error('SQLite hydrate warning:', err)
+  }
+
+  const ownerIsProForever =
+    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
+  if (ownerIsProForever && !state.config.isLifetimePro) {
+    state.config = saveConfig({
+      planTier: 'pro_lifetime',
+      planLabel: 'Pro Forever',
+      isLifetimePro: true,
+    })
   }
 
   state.isOnline = checkOnline()
@@ -147,7 +158,7 @@ function updateTrayTooltip() {
   if (!tray) return
   const score = state.metrics ? `${state.metrics.healthScore}%` : 'Scanning...'
   const netState = !state.isOnline
-    ? 'Offline (Local SQLite)'
+    ? 'Offline — saved locally'
     : state.config.deviceToken
     ? 'Synced'
     : 'Local Mode'
@@ -355,8 +366,23 @@ async function syncPendingToCloud() {
     state.syncStatus = 'connected'
     state.offlineBanner = null
     state.lastSyncError = null
+    const cfgPatch = {}
     if (resp.pcName && resp.pcName !== state.config.pcName) {
-      state.config = saveConfig({ pcName: resp.pcName })
+      cfgPatch.pcName = resp.pcName
+    }
+    const ownerIsProForever =
+      String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
+    if (resp.accountPlan && typeof resp.accountPlan === 'object') {
+      cfgPatch.planTier = resp.accountPlan.tier || (ownerIsProForever ? 'pro_lifetime' : 'pro')
+      cfgPatch.planLabel = resp.accountPlan.label || (ownerIsProForever ? 'Pro Forever' : 'Sovira PC Doctor')
+      cfgPatch.isLifetimePro = Boolean(resp.accountPlan.isLifetime || ownerIsProForever)
+    } else if (ownerIsProForever && !state.config.isLifetimePro) {
+      cfgPatch.planTier = 'pro_lifetime'
+      cfgPatch.planLabel = 'Pro Forever'
+      cfgPatch.isLifetimePro = true
+    }
+    if (Object.keys(cfgPatch).length > 0) {
+      state.config = saveConfig(cfgPatch)
     }
     refreshHistoryState()
 
@@ -370,7 +396,17 @@ async function syncPendingToCloud() {
       state.offlineBanner = null
       addLog('This PC was unpaired remotely. Local mode remains active.', 'warn')
     } else {
-      state.isOnline = checkOnline()
+      const ownerIsProForever =
+    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
+  if (ownerIsProForever && !state.config.isLifetimePro) {
+    state.config = saveConfig({
+      planTier: 'pro_lifetime',
+      planLabel: 'Pro Forever',
+      isLifetimePro: true,
+    })
+  }
+
+  state.isOnline = checkOnline()
       state.syncStatus = 'offline'
       state.lastSyncError = err.message
       state.offlineBanner = 'Offline — saved locally, will sync later'
@@ -387,6 +423,16 @@ async function syncPendingToCloud() {
 
 async function performScan(triggerBackgroundSync = true) {
   state.scanning = true
+  const ownerIsProForever =
+    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
+  if (ownerIsProForever && !state.config.isLifetimePro) {
+    state.config = saveConfig({
+      planTier: 'pro_lifetime',
+      planLabel: 'Pro Forever',
+      isLifetimePro: true,
+    })
+  }
+
   state.isOnline = checkOnline()
   if (!state.isOnline) {
     state.syncStatus = 'offline'
@@ -462,6 +508,51 @@ async function runQuickCleanFlow(mode = 'clean_junk') {
   }
 }
 
+async function runBoostRamFlow(mode = 'boost_ram') {
+  state.boosting = true
+  broadcastState()
+  const healthBefore = state.metrics ? state.metrics.healthScore : null
+  try {
+    const boostRes = await runInWorker('boostSystemMemory')
+    const freshMetrics = await performScan(false)
+    const healthAfter = freshMetrics.healthScore
+
+    localDb.saveCleanLog({
+      mode,
+      freedMb: boostRes.freedRamMb,
+      removedFiles: boostRes.trimmedCount,
+      skippedFiles: 0,
+      healthBefore,
+      healthAfter,
+      summary: boostRes.message,
+      details: boostRes,
+    })
+
+    state.lastCleanSummary = {
+      mode,
+      kind: 'boost_ram',
+      freedMb: boostRes.freedRamMb,
+      removedFiles: boostRes.trimmedCount,
+      skippedFiles: 0,
+      healthBefore,
+      healthAfter,
+      message: boostRes.message,
+      at: new Date().toISOString(),
+    }
+
+    addLog(
+      `${boostRes.message} Health: ${healthBefore ?? '--'}% -> ${healthAfter}%`,
+      'success'
+    )
+    void syncPendingToCloud()
+    return { result: boostRes, metrics: freshMetrics }
+  } finally {
+    state.boosting = false
+    refreshHistoryState()
+    broadcastState()
+  }
+}
+
 async function runApprovedCleanupFlow(payload, mode = 'deep_clean') {
   state.cleaning = true
   broadcastState()
@@ -508,6 +599,51 @@ async function runApprovedCleanupFlow(payload, mode = 'deep_clean') {
   }
 }
 
+async function runBoostRamFlow(mode = 'boost_ram') {
+  state.boosting = true
+  broadcastState()
+  const healthBefore = state.metrics ? state.metrics.healthScore : null
+  try {
+    const boostRes = await runInWorker('boostSystemMemory')
+    const freshMetrics = await performScan(false)
+    const healthAfter = freshMetrics.healthScore
+
+    localDb.saveCleanLog({
+      mode,
+      freedMb: boostRes.freedRamMb,
+      removedFiles: boostRes.trimmedCount,
+      skippedFiles: 0,
+      healthBefore,
+      healthAfter,
+      summary: boostRes.message,
+      details: boostRes,
+    })
+
+    state.lastCleanSummary = {
+      mode,
+      kind: 'boost_ram',
+      freedMb: boostRes.freedRamMb,
+      removedFiles: boostRes.trimmedCount,
+      skippedFiles: 0,
+      healthBefore,
+      healthAfter,
+      message: boostRes.message,
+      at: new Date().toISOString(),
+    }
+
+    addLog(
+      `${boostRes.message} Health: ${healthBefore ?? '--'}% -> ${healthAfter}%`,
+      'success'
+    )
+    void syncPendingToCloud()
+    return { result: boostRes, metrics: freshMetrics }
+  } finally {
+    state.boosting = false
+    refreshHistoryState()
+    broadcastState()
+  }
+}
+
 async function pollCommands() {
   if (!state.config.deviceToken || !checkOnline()) return
   if (state.scanning || state.deepScanning || state.cleaning || syncingInProgress) return
@@ -526,7 +662,17 @@ async function pollCommands() {
       state.syncStatus = 'unpaired'
       addLog('Device unpaired remotely from dashboard.', 'warn')
     } else {
-      state.isOnline = checkOnline()
+      const ownerIsProForever =
+    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
+  if (ownerIsProForever && !state.config.isLifetimePro) {
+    state.config = saveConfig({
+      planTier: 'pro_lifetime',
+      planLabel: 'Pro Forever',
+      isLifetimePro: true,
+    })
+  }
+
+  state.isOnline = checkOnline()
       state.syncStatus = 'offline'
       state.offlineBanner = 'Offline — saved locally, will sync later'
       state.lastSyncError = err.message
@@ -557,6 +703,12 @@ function buildTrayMenu() {
       label: 'Clean Junk Permanently',
       click: () => {
         void runQuickCleanFlow('tray_clean_junk')
+      },
+    },
+    {
+      label: 'Boost RAM Now',
+      click: () => {
+        void runBoostRamFlow('tray_boost_ram')
       },
     },
     ...(updateReady
@@ -681,12 +833,18 @@ ipcMain.handle('agent:pair', async (_event, { code, serverUrl }) => {
     body: JSON.stringify({ code, ...state.identity }),
     timeoutMs: 8000,
   })
+  const ownerIsProForever =
+    Boolean(resp.accountPlan?.isLifetime) ||
+    String(resp.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
   state.config = saveConfig({
     pcId: resp.pcId,
     pcName: resp.pcName,
     ownerEmail: resp.ownerEmail,
     deviceToken: resp.deviceToken,
     pairedAt: new Date().toISOString(),
+    planTier: resp.accountPlan?.tier || (ownerIsProForever ? 'pro_lifetime' : 'pro'),
+    planLabel: resp.accountPlan?.label || (ownerIsProForever ? 'Pro Forever' : 'Sovira PC Doctor'),
+    isLifetimePro: ownerIsProForever,
   })
   state.syncStatus = 'connected'
   state.offlineBanner = null
@@ -700,7 +858,7 @@ ipcMain.handle('agent:unpair', () => {
   state.config = clearPairing()
   state.syncStatus = 'local_only'
   state.lastSyncError = null
-  addLog('Unpaired from cloud dashboard. Offline SQLite storage remains active.', 'warn')
+  addLog('Unpaired from Sovira Cloud. Local offline protection remains active.', 'warn')
   broadcastState()
   return state
 })
@@ -799,6 +957,25 @@ ipcMain.handle('agent:clean-app-cache', async (_event, { appDataPath, appName })
     refreshHistoryState()
     broadcastState()
   }
+})
+
+ipcMain.handle('agent:boost-ram', async () => {
+  const { result } = await runBoostRamFlow('boost_ram')
+  return { state, result }
+})
+
+ipcMain.handle('agent:end-process', async (_event, { processName, pid }) => {
+  const res = await runInWorker('endUserProcess', [processName, pid])
+  addLog(res.message, 'success')
+  await performScan(true)
+  return { state, result: res }
+})
+
+ipcMain.handle('agent:toggle-startup-app', async (_event, { name, enabled }) => {
+  const res = await runInWorker('setStartupAppEnabled', [name, Boolean(enabled)])
+  addLog(res.message, 'info')
+  await performScan(true)
+  return { state, result: res }
 })
 
 ipcMain.handle('agent:open-path', async (_event, folderPath) => {

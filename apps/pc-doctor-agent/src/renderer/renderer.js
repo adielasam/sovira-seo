@@ -1,5 +1,7 @@
 const els = {
   pcIdentity: document.getElementById('pcIdentity'),
+  ownerPlanBadge: document.getElementById('ownerPlanBadge'),
+  settingsProBadge: document.getElementById('settingsProBadge'),
   offlineSideBadge: document.getElementById('offlineSideBadge'),
   connectionPill: document.getElementById('connectionPill'),
   offlineBanner: document.getElementById('offlineBanner'),
@@ -20,6 +22,7 @@ const els = {
   scoreArc: document.getElementById('scoreArc'),
   scoreValue: document.getElementById('scoreValue'),
   scoreStatusBadge: document.getElementById('scoreStatusBadge'),
+  scoreHintText: document.getElementById('scoreHintText'),
   scanMeta: document.getElementById('scanMeta'),
   diskHeadline: document.getElementById('diskHeadline'),
   totalFreedVal: document.getElementById('totalFreedVal'),
@@ -28,6 +31,7 @@ const els = {
   reclaimEstimateText: document.getElementById('reclaimEstimateText'),
   issuesBox: document.getElementById('issuesBox'),
   scanNowBtn: document.getElementById('scanNowBtn'),
+  boostRamBtn: document.getElementById('boostRamBtn'),
   cleanJunkBtn: document.getElementById('cleanJunkBtn'),
   quickDeepCleanBtn: document.getElementById('quickDeepCleanBtn'),
   cpuVal: document.getElementById('cpuVal'),
@@ -38,6 +42,8 @@ const els = {
   diskSub: document.getElementById('diskSub'),
   tempVal: document.getElementById('tempVal'),
   tempSub: document.getElementById('tempSub'),
+  processCount: document.getElementById('processCount'),
+  processList: document.getElementById('processList'),
   startupCount: document.getElementById('startupCount'),
   startupList: document.getElementById('startupList'),
   reclaimBadge: document.getElementById('reclaimBadge'),
@@ -146,6 +152,7 @@ function renderState(state) {
     deepScanning,
     appsScanning,
     cleaning,
+    boosting,
     syncing,
     isOnline,
     syncStatus,
@@ -154,6 +161,16 @@ function renderState(state) {
   } = state
 
   els.pcIdentity.textContent = `${identity.hostname} • Windows`
+
+  const isLifetimePro =
+    Boolean(config.isLifetimePro) ||
+    String(config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
+  if (els.ownerPlanBadge) {
+    els.ownerPlanBadge.classList.toggle('hidden', !isLifetimePro)
+  }
+  if (els.settingsProBadge) {
+    els.settingsProBadge.classList.toggle('hidden', !isLifetimePro)
+  }
 
   if (!els.serverInput.value && config.serverUrl) {
     els.serverInput.value = config.serverUrl
@@ -167,15 +184,15 @@ function renderState(state) {
     els.offlineBanner.classList.remove('hidden')
   } else if (config.deviceToken) {
     els.offlineSideBadge.className = 'sync-badge sync-online'
-    els.connectionPill.textContent = syncing ? 'Syncing to Cloud...' : 'Synced to Supabase'
+    els.connectionPill.textContent = syncing ? 'Syncing to Cloud...' : 'Synced to Sovira Cloud'
     els.offlineBanner.classList.add('hidden')
   } else {
     els.offlineSideBadge.className = 'sync-badge sync-local'
-    els.connectionPill.textContent = 'Offline-First SQLite'
+    els.connectionPill.textContent = 'Active on This PC'
     els.offlineBanner.classList.add('hidden')
   }
 
-  // Cleanup Impact Banner
+  // Cleanup / RAM Boost Impact Banner
   if (lastCleanSummary && lastCleanSummary.at !== dismissedImpactAt) {
     els.cleanImpactBanner.classList.remove('hidden')
     const delta =
@@ -184,14 +201,22 @@ function renderState(state) {
             lastCleanSummary.healthAfter >= lastCleanSummary.healthBefore ? '+' : ''
           }${lastCleanSummary.healthAfter - lastCleanSummary.healthBefore}%)`
         : ''
-    els.cleanImpactTitle.textContent = `Freed ${fmtSize(lastCleanSummary.freedMb)}${delta}`
+    if (lastCleanSummary.kind === 'boost_ram') {
+      els.cleanImpactTitle.textContent =
+        lastCleanSummary.freedMb > 0
+          ? `Boosted ${fmtSize(lastCleanSummary.freedMb)} RAM${delta}`
+          : `RAM Optimized${delta}`
+    } else {
+      els.cleanImpactTitle.textContent = `Freed ${fmtSize(lastCleanSummary.freedMb)}${delta}`
+    }
     els.cleanImpactSub.textContent = lastCleanSummary.message
   } else {
     els.cleanImpactBanner.classList.add('hidden')
   }
 
   // Sidebar counters
-  els.sidebarPendingText.textContent = `${pendingSyncCount || 0} pending sync`
+  els.sidebarPendingText.textContent =
+    pendingSyncCount > 0 ? `${pendingSyncCount} pending sync` : 'Up to date'
   if (pendingSyncCount > 0) {
     els.navPendingBadge.textContent = String(pendingSyncCount)
     els.navPendingBadge.classList.remove('hidden')
@@ -204,9 +229,14 @@ function renderState(state) {
   }
 
   // Buttons remain ALWAYS usable offline
-  const busy = Boolean(scanning || deepScanning || cleaning)
+  const busy = Boolean(scanning || deepScanning || cleaning || boosting)
   els.scanNowBtn.disabled = busy
   els.scanNowBtn.textContent = scanning ? 'Scanning...' : 'Scan Now'
+
+  if (els.boostRamBtn) {
+    els.boostRamBtn.disabled = busy
+    els.boostRamBtn.textContent = boosting ? 'Boosting RAM...' : 'Boost RAM'
+  }
 
   const junkSize = metrics ? metrics.reclaimableTotalMb ?? metrics.reclaimableJunkMb ?? metrics.tempFilesMb : 0
   els.cleanJunkBtn.disabled = busy
@@ -231,6 +261,12 @@ function renderState(state) {
 
   if (metrics) {
     const score = Math.max(0, Math.min(100, Math.round(metrics.healthScore)))
+    const totalReclaim = metrics.reclaimableTotalMb ?? metrics.reclaimableJunkMb ?? metrics.tempFilesMb ?? 0
+    const isPerfBottleneck =
+      totalReclaim < 25 &&
+      (metrics.diskUsagePercent || 0) < 85 &&
+      ((metrics.cpuUsagePercent || 0) >= 80 || (metrics.ramUsagePercent || 0) >= 80)
+
     els.scoreValue.textContent = `${score}%`
     els.scoreArc.style.strokeDasharray = String(CIRCUMFERENCE)
     els.scoreArc.style.strokeDashoffset = String(CIRCUMFERENCE - (score / 100) * CIRCUMFERENCE)
@@ -240,16 +276,31 @@ function renderState(state) {
       els.scoreStatusBadge.style.background = '#dcfce7'
       els.scoreStatusBadge.style.color = '#166534'
       els.scoreStatusBadge.textContent = 'Healthy • Optimized'
+      if (els.scoreHintText) {
+        els.scoreHintText.textContent = 'Your PC is clean and running smoothly.'
+      }
     } else if (score >= 55) {
       els.scoreArc.style.stroke = '#f59e0b'
       els.scoreStatusBadge.style.background = '#fef3c7'
       els.scoreStatusBadge.style.color = '#92400e'
-      els.scoreStatusBadge.textContent = 'Fair — Cleanup Recommended'
+      els.scoreStatusBadge.textContent = isPerfBottleneck
+        ? 'Fair — High Memory / CPU Load'
+        : 'Fair — Tune-Up Recommended'
+      if (els.scoreHintText) {
+        els.scoreHintText.textContent = isPerfBottleneck
+          ? 'Click Boost RAM or close heavy background apps below.'
+          : 'Score improves immediately when junk, duplicates & memory are optimized.'
+      }
     } else {
       els.scoreArc.style.stroke = '#ef4444'
       els.scoreStatusBadge.style.background = '#fee2e2'
       els.scoreStatusBadge.style.color = '#991b1b'
-      els.scoreStatusBadge.textContent = 'Needs Cleanup'
+      els.scoreStatusBadge.textContent = isPerfBottleneck ? 'High Memory / CPU Load' : 'Needs Cleanup'
+      if (els.scoreHintText) {
+        els.scoreHintText.textContent = isPerfBottleneck
+          ? 'Junk is low — click Boost RAM or close heavy background apps below.'
+          : 'Score improves immediately when junk, duplicates & memory are optimized.'
+      }
     }
 
     els.scanMeta.textContent = `Last local scan: ${fmtTime(metrics.scannedAt)} • Auto-scans every 60s`
@@ -258,7 +309,6 @@ function renderState(state) {
     els.diskBarFill.style.background = metrics.diskUsagePercent >= 88 ? '#ef4444' : '#0067c0'
     els.diskUsedText.textContent = `${metrics.diskUsagePercent}% disk used`
 
-    const totalReclaim = metrics.reclaimableTotalMb ?? metrics.reclaimableJunkMb ?? metrics.tempFilesMb ?? 0
     els.reclaimEstimateText.textContent = `Reclaimable junk: ${fmtSize(totalReclaim)}`
     if (totalReclaim > 0) {
       els.navJunkBadge.textContent = fmtSize(totalReclaim)
@@ -283,11 +333,89 @@ function renderState(state) {
     els.tempVal.textContent = fmtSize(totalReclaim)
     els.tempSub.textContent = `${(metrics.reclaimableJunkCount ?? metrics.tempFilesCount ?? 0).toLocaleString()} items`
 
-    els.startupCount.textContent = `${metrics.startupAppsCount || 0} apps`
+    // Running Memory & CPU Hogs
+    const procs = Array.isArray(metrics.topProcesses) ? metrics.topProcesses : []
+    if (els.processCount) {
+      els.processCount.textContent = `${procs.length} active`
+    }
+    if (els.processList) {
+      els.processList.innerHTML =
+        procs.length > 0
+          ? procs
+              .map((p) => {
+                const instLabel = p.instances > 1 ? ` • ${p.instances} processes` : ''
+                return `
+                <div class="process-row">
+                  <div class="item-text-col">
+                    <div class="item-title">${escapeHtml(p.name)}</div>
+                    <div class="item-sub">CPU time: ${Number(p.cpuSec || 0).toFixed(1)}s${escapeHtml(instLabel)}</div>
+                  </div>
+                  <div class="process-meta">
+                    <span class="item-size">${fmtSize(p.memoryMb)}</span>
+                    ${
+                      p.protected
+                        ? '<span class="pill pill-neutral">System</span>'
+                        : `<button type="button" class="btn-danger-sm" data-end-proc="${escapeHtml(
+                            p.name
+                          )}" data-end-pid="${Number(p.pid || 0)}">End Task</button>`
+                    }
+                  </div>
+                </div>`
+              })
+              .join('')
+          : '<div class="empty-note">Run a scan to inspect running memory &amp; CPU processes.</div>'
+    }
+
+    // Interactive Windows Startup Programs
+    const startupItems = Array.isArray(metrics.startupItems)
+      ? metrics.startupItems
+      : Array.isArray(metrics.startupApps)
+      ? metrics.startupApps.map((name) => ({
+          name,
+          location: 'HKCU',
+          command: '',
+          enabled: true,
+          manageable: false,
+        }))
+      : []
+
+    els.startupCount.textContent = `${metrics.startupAppsCount || 0} active`
     els.startupList.innerHTML =
-      metrics.startupApps && metrics.startupApps.length > 0
-        ? metrics.startupApps.slice(0, 16).map((a) => `<span class="chip">${escapeHtml(a)}</span>`).join('')
-        : '<span class="muted-xs">No startup apps detected</span>'
+      startupItems.length > 0
+        ? startupItems
+            .slice(0, 16)
+            .map((item) => {
+              const locLabel =
+                item.location === 'HKCU'
+                  ? 'User Startup'
+                  : item.location === 'HKLM'
+                  ? 'System Startup'
+                  : 'Startup Folder'
+              return `
+              <div class="startup-row">
+                <div class="item-text-col">
+                  <div class="item-title">${escapeHtml(item.name)}</div>
+                  <div class="item-sub">${locLabel} • ${item.enabled ? 'Enabled at boot' : 'Disabled'}</div>
+                </div>
+                <div class="startup-meta">
+                  <span class="pill ${item.enabled ? 'pill-online' : 'pill-neutral'}">${
+                    item.enabled ? 'Enabled' : 'Disabled'
+                  }</span>
+                  ${
+                    item.manageable
+                      ? `<label class="switch" title="Toggle Windows auto-start for ${escapeHtml(item.name)}">
+                          <input type="checkbox" data-startup-toggle="${escapeHtml(item.name)}" ${
+                            item.enabled ? 'checked' : ''
+                          } />
+                          <span class="switch-slider"></span>
+                        </label>`
+                      : '<span class="pill pill-neutral">Protected</span>'
+                  }
+                </div>
+              </div>`
+            })
+            .join('')
+        : '<div class="empty-note">No startup apps detected.</div>'
   }
 
   // Deep Storage Report
@@ -433,7 +561,7 @@ function renderState(state) {
     }
   }
 
-  // History & SQLite Logs
+  // History Logs
   els.cleanLogCount.textContent = `${(cleanLogs || []).length} logs`
   els.cleanLogsTable.innerHTML =
     cleanLogs && cleanLogs.length > 0
@@ -447,16 +575,18 @@ function renderState(state) {
             <div class="history-row">
               <div class="item-text-col">
                 <div class="item-title">${escapeHtml(c.summary || c.mode)}</div>
-                <div class="item-sub">${fmtTime(c.cleanedAt)}${escapeHtml(delta)} • ${c.removedFiles} deleted</div>
+                <div class="item-sub">${fmtTime(c.cleanedAt)}${escapeHtml(delta)} • ${c.removedFiles} ${
+              c.mode && String(c.mode).includes('boost_ram') ? 'trimmed' : 'deleted'
+            }</div>
               </div>
               <span class="item-size">${fmtSize(c.freedMb)}</span>
               <span class="pill ${c.synced ? 'pill-online' : 'pill-amber'}">${
-                c.synced ? 'Synced' : 'Local Only'
+                c.synced ? 'Synced' : 'Saved Locally'
               }</span>
             </div>`
           })
           .join('')
-      : '<div class="empty-note">No cleanup runs recorded in local SQLite yet.</div>'
+      : '<div class="empty-note">No cleanup runs recorded yet.</div>'
 
   els.scanHistoryCount.textContent = `${(scanHistory || []).length} scans`
   els.scanHistoryTable.innerHTML =
@@ -487,27 +617,28 @@ function renderState(state) {
               `<li><span>${escapeHtml(entry.text)}</span><span class="muted-xs">${fmtTime(entry.time)}</span></li>`
           )
           .join('')
-      : '<li class="muted-xs">Agent active in local offline-first mode.</li>'
+      : '<li class="muted-xs">Protection active on this PC.</li>'
 
   // Settings & Pairing
   if (config.deviceToken) {
     els.connectedBar.classList.remove('hidden')
     els.pairingSection.classList.add('hidden')
     els.connectedPcName.textContent = config.pcName || identity.hostname
-    els.connectedOwner.textContent = `Paired to ${config.ownerEmail || 'Owner'} • Syncs when online`
+    els.connectedOwner.textContent = `Paired to ${config.ownerEmail || 'Owner'} • Syncs automatically when online`
   } else {
     els.connectedBar.classList.add('hidden')
     els.pairingSection.classList.remove('hidden')
   }
 
   els.dbPathText.textContent = dbPath || '--'
-  els.pendingCountText.textContent = `${pendingSyncCount || 0} record(s) queued in SQLite`
+  els.pendingCountText.textContent =
+    pendingSyncCount > 0 ? `${pendingSyncCount} record(s) queued for cloud sync` : 'All records up to date'
   els.lastSyncText.textContent = lastSyncedAt ? fmtTime(lastSyncedAt) : 'Not synced yet (works offline)'
   els.packagedText.textContent = isPackaged ? 'Installed Windows App (.exe)' : 'Development Mode'
 
   const updateState = state.updateState
   if (updateState) {
-    els.appVersionText.textContent = `v${updateState.currentVersion || '1.1.0'}`
+    els.appVersionText.textContent = `v${updateState.currentVersion || '1.2.0'}`
     els.updateStatusText.textContent = updateState.message || 'Automatic updates enabled'
     els.updateLastCheckedText.textContent = updateState.lastCheckedAt
       ? fmtTime(updateState.lastCheckedAt)
@@ -541,6 +672,61 @@ function renderState(state) {
 els.scanNowBtn.addEventListener('click', async () => {
   renderState(await window.soviraAgent.scanNow())
 })
+
+if (els.boostRamBtn) {
+  els.boostRamBtn.addEventListener('click', async () => {
+    try {
+      const { state } = await window.soviraAgent.boostRam()
+      renderState(state)
+    } catch (err) {
+      window.alert(err?.message || 'Could not boost RAM right now.')
+    }
+  })
+}
+
+if (els.processList) {
+  els.processList.addEventListener('click', async (e) => {
+    const target = e.target
+    if (!(target instanceof HTMLElement)) return
+    const procName = target.getAttribute('data-end-proc')
+    if (!procName) return
+    const pid = Number(target.getAttribute('data-end-pid') || 0)
+    const ok = window.confirm(
+      `Close all "${procName}" processes to free RAM and CPU? Unsaved work inside ${procName} will not be saved.`
+    )
+    if (!ok) return
+    target.setAttribute('disabled', 'true')
+    target.textContent = 'Closing...'
+    try {
+      const { state } = await window.soviraAgent.endProcess({ processName: procName, pid })
+      renderState(state)
+    } catch (err) {
+      window.alert(err?.message || `Could not close ${procName}.`)
+      target.removeAttribute('disabled')
+      target.textContent = 'End Task'
+    }
+  })
+}
+
+if (els.startupList) {
+  els.startupList.addEventListener('change', async (e) => {
+    const target = e.target
+    if (!(target instanceof HTMLInputElement)) return
+    const name = target.getAttribute('data-startup-toggle')
+    if (!name) return
+    const desired = target.checked
+    target.disabled = true
+    try {
+      const { state } = await window.soviraAgent.toggleStartupApp({ name, enabled: desired })
+      renderState(state)
+    } catch (err) {
+      target.checked = !desired
+      window.alert(err?.message || `Could not update startup setting for "${name}".`)
+    } finally {
+      target.disabled = false
+    }
+  })
+}
 
 els.cleanJunkBtn.addEventListener('click', async () => {
   const { state } = await window.soviraAgent.cleanJunk()

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { serializePc, friendlyDbError, type PcDeviceRow, type PcCommandRow } from '../_lib/auth'
+import { serializePc, friendlyDbError, resolvePcDoctorPlan, type PcDeviceRow, type PcCommandRow } from '../_lib/auth'
 
 export async function GET() {
   try {
@@ -23,9 +23,10 @@ export async function GET() {
       return NextResponse.json({ error: friendlyDbError(devErr.message) }, { status: 500 })
     }
 
+    const accountPlan = resolvePcDoctorPlan(user.email, user.id)
     const deviceList = (devices || []) as PcDeviceRow[]
     if (deviceList.length === 0) {
-      return NextResponse.json({ pcs: [] })
+      return NextResponse.json({ pcs: [], accountPlan })
     }
 
     const deviceIds = deviceList.map((d) => d.id)
@@ -41,7 +42,7 @@ export async function GET() {
       .map((d) => serializePc(d, cmdList))
       .sort((a, b) => Number(b.online) - Number(a.online))
 
-    return NextResponse.json({ pcs })
+    return NextResponse.json({ pcs, accountPlan })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unexpected error'
     return NextResponse.json({ error: message }, { status: 500 })

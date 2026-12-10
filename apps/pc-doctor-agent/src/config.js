@@ -16,6 +16,9 @@ const DEFAULT_CONFIG = {
   ownerEmail: null,
   deviceToken: null,
   pairedAt: null,
+  planTier: null,
+  planLabel: null,
+  isLifetimePro: false,
   autoStart: true,
 }
 
@@ -50,6 +53,9 @@ function clearPairing() {
     ownerEmail: null,
     deviceToken: null,
     pairedAt: null,
+    planTier: null,
+    planLabel: null,
+    isLifetimePro: false,
   })
 }
 

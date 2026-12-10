@@ -5,6 +5,7 @@ import {
   generateDeviceToken,
   hashDeviceToken,
   friendlyDbError,
+  resolvePcDoctorPlan,
 } from '../../_lib/auth'
 
 // Owner must physically enter the unique pairing code on the Windows PC first.
@@ -99,6 +100,7 @@ export async function POST(req: Request) {
     // Fetch owner email for display in the Windows Electron agent
     const { data: ownerData } = await admin.auth.admin.getUserById(pairing.user_id)
     const ownerEmail = ownerData?.user?.email || 'Owner'
+    const accountPlan = resolvePcDoctorPlan(ownerEmail, pairing.user_id)
 
     return NextResponse.json(
       {
@@ -106,6 +108,7 @@ export async function POST(req: Request) {
         pcName: newPc.name,
         ownerEmail,
         deviceToken,
+        accountPlan,
       },
       { status: 201 }
     )

@@ -438,7 +438,15 @@ export default function PcDoctorDashboard() {
               <ShieldCheck className="w-6 h-6 text-white" />
             </div>
             <div>
-              <div className="text-base font-black text-white leading-tight">Sovira PC Doctor</div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-black text-white leading-tight">Sovira PC Doctor</span>
+                {(user.email?.toLowerCase() === 'adielasam2015@gmail.com' ||
+                  user.id === 'f6e15a16-757b-4fa6-8b71-56254ebddfc5') && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    Pro Forever
+                  </span>
+                )}
+              </div>
               <div className="text-xs text-slate-400 truncate max-w-[190px]">{user.email}</div>
             </div>
           </div>

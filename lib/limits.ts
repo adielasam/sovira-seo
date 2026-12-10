@@ -12,8 +12,11 @@ export async function checkAndLogUsageLimit(
   user: { id: string, email?: string },
   toolName: string
 ): Promise<UsageCheckResult> {
-  // 1. Bypass for Agency Account
-  if (user.email === 'adielasam2015@gmail.com') {
+  // 1. Bypass for Owner Pro Forever Account
+  if (
+    user.email?.trim().toLowerCase() === 'adielasam2015@gmail.com' ||
+    user.id === 'f6e15a16-757b-4fa6-8b71-56254ebddfc5'
+  ) {
     return { allowed: true, remaining: 9999, limit: 9999 }
   }
 
