@@ -3,157 +3,411 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sovira PC Doctor — Windows Agent</title>
+    <title>Sovira PC Doctor</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="app-shell">
-      <!-- Header -->
-      <header class="header">
-        <div class="brand">
-          <div class="logo-badge">S</div>
-          <div>
-            <h1>Sovira PC Doctor</h1>
-            <p id="pcIdentity">Windows Background Agent</p>
-          </div>
-        </div>
-        <span id="connectionPill" class="pill pill-locked">Not Paired</span>
-      </header>
-
-      <!-- Pairing Card (shown when not paired) -->
-      <section id="pairingSection" class="card pairing-card">
-        <div class="lock-banner">
-          <strong>Remote Control Locked</strong>
-          <span>Enter the unique code from <code>pc-doctor.sovira.com.ng</code> on your iPhone to connect this PC.</span>
-        </div>
-
-        <label class="field-label" for="codeInput">6-Character Owner Pairing Code</label>
-        <input
-          id="codeInput"
-          type="text"
-          maxlength="7"
-          placeholder="e.g. K7M-9XP"
-          autocomplete="off"
-          class="code-input"
-        />
-
-        <label class="field-label" for="serverInput">Dashboard Server URL</label>
-        <input
-          id="serverInput"
-          type="url"
-          placeholder="https://pc-doctor.sovira.com.ng"
-          class="text-input"
-        />
-
-        <div id="pairError" class="error-box hidden"></div>
-
-        <button id="pairBtn" class="btn btn-primary btn-full">
-          Connect PC to My Account
-        </button>
-      </section>
-
-      <!-- Connected Banner (shown when paired) -->
-      <section id="connectedBar" class="connected-bar hidden">
-        <div>
-          <strong id="connectedPcName">Connected PC</strong>
-          <div id="connectedOwner" class="muted-sm">Synced every 60 seconds</div>
-        </div>
-        <button id="unpairBtn" class="btn btn-ghost-sm">Unpair</button>
-      </section>
-
-      <!-- LIVE SCAN PAGE (always visible so owner sees health right away) -->
-      <section class="card score-card">
-        <div class="score-wrap">
-          <svg class="ring-svg" width="150" height="150" viewBox="0 0 150 150">
-            <circle cx="75" cy="75" r="64" class="ring-bg" />
-            <circle id="scoreArc" cx="75" cy="75" r="64" class="ring-progress" />
-          </svg>
-          <div class="score-center">
-            <span id="scoreValue">--</span>
-            <small>/ 100 HEALTH</small>
-          </div>
-        </div>
-
-        <div id="scoreStatusBadge" class="status-badge">Scanning...</div>
-        <p id="scanMeta" class="muted-sm">Auto-checks CPU, RAM, Disk, Startup &amp; Temp every 60s</p>
-
-        <div id="issuesBox" class="issues-box hidden"></div>
-      </section>
-
-      <!-- Big Action Buttons -->
-      <div class="action-grid">
-        <button id="scanNowBtn" class="btn btn-primary">Scan Now</button>
-        <button id="cleanJunkBtn" class="btn btn-emerald">Clean Junk</button>
-      </div>
-
-      <!-- Deep Storage & Duplicate File Doctor (Permission-Based) -->
-      <section class="card storage-card">
-        <div class="row-between">
-          <span class="section-title">Storage &amp; Duplicate Doctor</span>
-          <span id="reclaimBadge" class="pill pill-neutral">Not scanned</span>
-        </div>
-        <button id="deepScanBtn" class="btn btn-indigo btn-full">
-          Deep Scan Useless &amp; Duplicate Files
-        </button>
-        <div id="storageResults" class="storage-results hidden">
-          <div id="junkCheckList" class="check-list"></div>
-          <div id="dupSection" class="dup-section hidden">
-            <div class="row-between">
-              <span class="muted-xs">Duplicate Copies (Originals kept safe)</span>
-              <button id="selectAllDupsBtn" class="link-btn">Select All Copies</button>
+    <div class="win-shell">
+      <!-- Microsoft-Style Left Navigation Rail -->
+      <aside class="sidebar">
+        <div class="sidebar-top">
+          <div class="brand">
+            <div class="logo-badge">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M12 3L20 6.5V12.5C20 17.5 16.6 21.1 12 22.5C7.4 21.1 4 17.5 4 12.5V6.5L12 3Z"
+                  stroke="#FFFFFF"
+                  stroke-width="2.2"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M8.5 12.5L11 15L15.8 9.8"
+                  stroke="#6EE7B7"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
             </div>
-            <div id="dupCheckList" class="check-list"></div>
+            <div>
+              <h1>Sovira PC Doctor</h1>
+              <p id="pcIdentity">Windows Desktop App</p>
+            </div>
           </div>
-          <button id="approveCleanBtn" class="btn btn-emerald btn-full">
-            Approve &amp; Remove Selected
+
+          <div id="offlineSideBadge" class="sync-badge sync-local">
+            <span class="dot"></span>
+            <span id="connectionPill">Local Offline-First</span>
+          </div>
+        </div>
+
+        <nav class="nav-list" aria-label="Primary Navigation">
+          <button type="button" class="nav-item active" data-tab="overview">
+            <span class="nav-icon">◉</span>
+            <span>PC Health</span>
           </button>
-        </div>
-      </section>
+          <button type="button" class="nav-item" data-tab="cleanup">
+            <span class="nav-icon">🧹</span>
+            <span>Junk &amp; Duplicates</span>
+            <span id="navJunkBadge" class="nav-pill hidden">0 MB</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="apps">
+            <span class="nav-icon">📦</span>
+            <span>Space-Consuming Apps</span>
+            <span id="navAppsBadge" class="nav-pill hidden">0</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="history">
+            <span class="nav-icon">🗄</span>
+            <span>SQLite History &amp; Logs</span>
+            <span id="navPendingBadge" class="nav-pill nav-pill-amber hidden">0</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="settings">
+            <span class="nav-icon">⚙</span>
+            <span>Cloud Sync &amp; Settings</span>
+          </button>
+        </nav>
 
-      <!-- 5 Diagnostics Grid -->
-      <section class="metrics-grid">
-        <div class="metric-card">
-          <span class="metric-label">CPU Load</span>
-          <strong id="cpuVal" class="metric-val">--%</strong>
-          <span id="cpuSub" class="muted-xs">Cores</span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">RAM Used</span>
-          <strong id="ramVal" class="metric-val">--%</strong>
-          <span id="ramSub" class="muted-xs">-- / -- GB</span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">Disk (C:)</span>
-          <strong id="diskVal" class="metric-val">-- GB</strong>
-          <span id="diskSub" class="muted-xs">Free space</span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">Temp Junk</span>
-          <strong id="tempVal" class="metric-val">-- MB</strong>
-          <span id="tempSub" class="muted-xs">-- files</span>
-        </div>
-      </section>
-
-      <!-- Startup Apps -->
-      <section class="card startup-card">
-        <div class="row-between">
-          <span class="section-title">Startup Apps</span>
-          <span id="startupCount" class="pill pill-neutral">0 apps</span>
-        </div>
-        <div id="startupList" class="chip-list"></div>
-      </section>
-
-      <!-- Activity Log -->
-      <section class="card log-card">
-        <div class="row-between">
-          <span class="section-title">Background Activity</span>
+        <div class="sidebar-footer">
+          <div class="sqlite-box">
+            <div class="row-between-tight">
+              <strong>Local SQLite Vault</strong>
+              <span id="sidebarPendingText" class="muted-xs">0 pending</span>
+            </div>
+            <p class="muted-xs">100% offline-ready storage &amp; history</p>
+          </div>
           <label class="toggle-wrap">
             <input id="autoStartToggle" type="checkbox" checked />
-            <span>Auto-start on boot</span>
+            <span>Start on Windows boot</span>
           </label>
         </div>
-        <ul id="activityList" class="log-list"></ul>
-      </section>
+      </aside>
+
+      <!-- Main Fluent Workspace -->
+      <main class="main-content">
+        <!-- Offline-First Non-Blocking Banner -->
+        <div id="offlineBanner" class="banner banner-offline hidden">
+          <div class="banner-left">
+            <span class="banner-dot"></span>
+            <div>
+              <strong>Offline — saved locally, will sync later</strong>
+              <span class="muted-xs">All Scan, Clean Junk, Deep Clean &amp; App tools work 100% offline.</span>
+            </div>
+          </div>
+          <button id="bannerRetrySyncBtn" type="button" class="btn-outline-sm">Check Connection</button>
+        </div>
+
+        <!-- Cleanup Impact Result Banner -->
+        <div id="cleanImpactBanner" class="banner banner-success hidden">
+          <div class="banner-left">
+            <span class="impact-icon">✓</span>
+            <div>
+              <strong id="cleanImpactTitle">Permanent Cleanup Complete</strong>
+              <div id="cleanImpactSub" class="muted-sm"></div>
+            </div>
+          </div>
+          <button id="dismissImpactBtn" type="button" class="btn-ghost-sm">Dismiss</button>
+        </div>
+
+        <!-- Automatic App Update Banner -->
+        <div id="updateBanner" class="banner banner-update hidden">
+          <div class="banner-left">
+            <span class="update-icon">↓</span>
+            <div>
+              <strong id="updateBannerTitle">App Update Ready</strong>
+              <div id="updateBannerSub" class="muted-sm"></div>
+            </div>
+          </div>
+          <button id="installUpdateBannerBtn" type="button" class="btn btn-primary hidden">
+            Restart &amp; Install Update
+          </button>
+        </div>
+
+        <!-- VIEW 1: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel active">
+          <div class="page-head">
+            <div>
+              <h2>System Health &amp; Storage</h2>
+              <p id="scanMeta" class="muted-sm">Running initial local diagnostic...</p>
+            </div>
+            <div class="head-actions">
+              <button id="scanNowBtn" type="button" class="btn btn-primary">Scan Now</button>
+              <button id="cleanJunkBtn" type="button" class="btn btn-emerald">Clean Junk</button>
+              <button id="quickDeepCleanBtn" type="button" class="btn btn-indigo">Deep Clean</button>
+            </div>
+          </div>
+
+          <div class="overview-hero">
+            <!-- Health Ring Card -->
+            <div class="card hero-score-card">
+              <div class="score-wrap">
+                <svg class="ring-svg" width="144" height="144" viewBox="0 0 144 144">
+                  <circle cx="72" cy="72" r="60" class="ring-bg" />
+                  <circle id="scoreArc" cx="72" cy="72" r="60" class="ring-progress" />
+                </svg>
+                <div class="score-center">
+                  <span id="scoreValue">--%</span>
+                  <small>HEALTH SCORE</small>
+                </div>
+              </div>
+              <div id="scoreStatusBadge" class="status-badge">Scanning...</div>
+              <p class="muted-xs">Score improves immediately when junk &amp; duplicates are permanently removed.</p>
+            </div>
+
+            <!-- C: Drive & Lifetime Reclaimed Summary -->
+            <div class="card hero-storage-card">
+              <div class="row-between">
+                <div>
+                  <span class="section-title">Local Disk (C:) Storage</span>
+                  <h3 id="diskHeadline" class="disk-headline">-- GB Free of -- GB</h3>
+                </div>
+                <div class="reclaimed-pill">
+                  <span>Total Reclaimed:</span>
+                  <strong id="totalFreedVal">0 MB</strong>
+                </div>
+              </div>
+
+              <div class="progress-track">
+                <div id="diskBarFill" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <div class="row-between-tight muted-xs">
+                <span id="diskUsedText">--% used</span>
+                <span id="reclaimEstimateText">Reclaimable junk: -- MB</span>
+              </div>
+
+              <div id="issuesBox" class="issues-box hidden"></div>
+            </div>
+          </div>
+
+          <!-- 4 Hardware & Junk KPIs -->
+          <div class="metrics-grid">
+            <div class="card metric-card">
+              <span class="metric-label">CPU Usage</span>
+              <strong id="cpuVal" class="metric-val">--%</strong>
+              <span id="cpuSub" class="muted-xs">-- cores</span>
+            </div>
+            <div class="card metric-card">
+              <span class="metric-label">Memory (RAM)</span>
+              <strong id="ramVal" class="metric-val">--%</strong>
+              <span id="ramSub" class="muted-xs">-- / -- GB</span>
+            </div>
+            <div class="card metric-card">
+              <span class="metric-label">Free Disk (C:)</span>
+              <strong id="diskVal" class="metric-val">-- GB</strong>
+              <span id="diskSub" class="muted-xs">--% used</span>
+            </div>
+            <div class="card metric-card">
+              <span class="metric-label">Cleanable Junk</span>
+              <strong id="tempVal" class="metric-val">-- MB</strong>
+              <span id="tempSub" class="muted-xs">-- items ready</span>
+            </div>
+          </div>
+
+          <!-- Startup Apps -->
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Windows Startup Programs</span>
+              <span id="startupCount" class="pill pill-neutral">0 apps</span>
+            </div>
+            <div id="startupList" class="chip-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: JUNK & DUPLICATES -->
+        <section id="tab-cleanup" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Storage &amp; Permanent Cleanup</h2>
+              <p class="muted-sm">
+                Permanently delete temp files, caches, Recycle Bin, old setups &amp; duplicate copies (originals kept safe).
+              </p>
+            </div>
+            <div class="head-actions">
+              <button id="deepScanBtn" type="button" class="btn btn-primary">Deep Scan PC</button>
+              <button id="approveCleanBtn" type="button" class="btn btn-emerald">Approve &amp; Permanently Delete</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">System &amp; App Junk Categories</span>
+              <span id="reclaimBadge" class="pill pill-neutral">Not scanned yet</span>
+            </div>
+            <div id="junkCheckList" class="check-list">
+              <div class="empty-note">Click <strong>Deep Scan PC</strong> to inspect reclaimable junk categories.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Redundant Duplicate Copies &amp; Old Installers</span>
+                <p class="muted-xs">Only duplicate copies or >14-day setup installers are listed; original files are never touched.</p>
+              </div>
+              <button id="selectAllDupsBtn" type="button" class="link-btn">Select All Copies</button>
+            </div>
+            <div id="dupCheckList" class="check-list">
+              <div class="empty-note">Run Deep Scan to detect duplicate files and old installer files.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Large Files Consuming Disk (&gt; 50 MB)</span>
+              <span id="largeFilesCount" class="pill pill-neutral">0 files</span>
+            </div>
+            <div id="largeFilesList" class="check-list">
+              <div class="empty-note">Run Deep Scan to spot large videos, ISOs, and archives taking up space.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: SPACE-CONSUMING APPS -->
+        <section id="tab-apps" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Space-Consuming Apps</h2>
+              <p class="muted-sm">
+                Detect installed programs &amp; AppData folders taking up drive space. Clean app caches safely or uninstall.
+              </p>
+            </div>
+            <div class="head-actions">
+              <button id="scanAppsBtn" type="button" class="btn btn-primary">Scan Apps</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Top Space-Consuming Applications</span>
+              <span id="appsTotalBadge" class="pill pill-neutral">Not scanned yet</span>
+            </div>
+            <div id="appsList" class="apps-list">
+              <div class="empty-note">Scanning installed Windows apps and AppData storage...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SQLITE HISTORY & LOGS -->
+        <section id="tab-history" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Local SQLite History &amp; Audit Logs</h2>
+              <p id="historySyncMeta" class="muted-sm">Stored locally on this PC; syncs cleanly to Supabase when online.</p>
+            </div>
+            <div class="head-actions">
+              <button id="syncNowHistoryBtn" type="button" class="btn btn-primary">Sync Now</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Permanent Cleanup History (SQLite)</span>
+              <span id="cleanLogCount" class="pill pill-neutral">0 logs</span>
+            </div>
+            <div id="cleanLogsTable" class="history-list">
+              <div class="empty-note">No cleanup runs recorded yet.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Health Scan History (SQLite)</span>
+              <span id="scanHistoryCount" class="pill pill-neutral">0 scans</span>
+            </div>
+            <div id="scanHistoryTable" class="history-list">
+              <div class="empty-note">Scans appear here automatically every 60 seconds.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Agent Activity Log</span>
+            </div>
+            <ul id="activityList" class="log-list"></ul>
+          </div>
+        </section>
+
+        <!-- VIEW 5: CLOUD SYNC & SETTINGS -->
+        <section id="tab-settings" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Cloud Sync &amp; Desktop Settings</h2>
+              <p class="muted-sm">Optional remote pairing to Sovira Cloud &amp; local SQLite storage diagnostics.</p>
+            </div>
+          </div>
+
+          <section id="connectedBar" class="card connected-bar hidden">
+            <div>
+              <strong id="connectedPcName">Connected PC</strong>
+              <div id="connectedOwner" class="muted-sm">Background sync enabled when internet is available</div>
+            </div>
+            <div class="head-actions">
+              <button id="syncNowBtn" type="button" class="btn btn-primary">Sync to Cloud</button>
+              <button id="unpairBtn" type="button" class="btn-outline-sm">Unpair PC</button>
+            </div>
+          </section>
+
+          <section id="pairingSection" class="card pairing-card">
+            <div class="lock-banner">
+              <strong>Optional Cloud &amp; iPhone Sync</strong>
+              <span>
+                The app works 100% offline. Enter a 6-character pairing code from <code>sovira.com.ng/pc-doctor-app</code> only if you want background Supabase sync &amp; mobile control.
+              </span>
+            </div>
+
+            <label class="field-label" for="codeInput">6-Character Owner Pairing Code</label>
+            <input
+              id="codeInput"
+              type="text"
+              maxlength="7"
+              placeholder="e.g. K7M-9XP"
+              autocomplete="off"
+              class="code-input"
+            />
+
+            <label class="field-label" for="serverInput">Sovira Server URL</label>
+            <input
+              id="serverInput"
+              type="url"
+              placeholder="https://www.sovira.com.ng"
+              class="text-input"
+            />
+
+            <div id="pairError" class="error-box hidden"></div>
+
+            <button id="pairBtn" type="button" class="btn btn-primary btn-full">
+              Connect PC to Sovira Account
+            </button>
+          </section>
+
+          <div class="card">
+            <div class="row-between">
+              <span class="section-title">Automatic App Updates</span>
+              <div class="head-actions">
+                <button id="checkUpdatesBtn" type="button" class="btn-outline-sm">Check for Updates</button>
+                <button id="installUpdateBtn" type="button" class="btn btn-emerald hidden">
+                  Restart &amp; Install
+                </button>
+              </div>
+            </div>
+            <div class="kv-grid">
+              <div><span class="muted-xs">Installed Version</span><strong id="appVersionText">v1.1.0</strong></div>
+              <div><span class="muted-xs">Update Status</span><strong id="updateStatusText">Automatic updates enabled</strong></div>
+              <div><span class="muted-xs">Last Update Check</span><strong id="updateLastCheckedText">Pending</strong></div>
+              <div><span class="muted-xs">Update Channel</span><strong>GitHub Releases (Auto-download)</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="section-title">Local Offline Storage (SQLite)</span>
+            <div class="kv-grid">
+              <div><span class="muted-xs">SQLite Database File</span><strong id="dbPathText">--</strong></div>
+              <div><span class="muted-xs">Pending Unsynced Records</span><strong id="pendingCountText">0</strong></div>
+              <div><span class="muted-xs">Last Cloud Sync</span><strong id="lastSyncText">Never</strong></div>
+              <div><span class="muted-xs">Packaged Windows Mode</span><strong id="packagedText">--</strong></div>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
 
     <script src="./renderer.js"></script>

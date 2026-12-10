@@ -2,6 +2,7 @@ const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
+const { getBrowserCacheDirs, getAppCacheDirs, getCrashDumpDirs, measureRecycleBin } = require('./storageDoctor')
 
 function runPowerShell(script, timeoutMs = 8000) {
   return new Promise((resolve) => {
@@ -53,6 +54,9 @@ function measureRam() {
 
 // 3. Real Windows System Drive (C:) Disk Space
 async function measureDisk() {
+  if (process.platform !== 'win32') {
+    return { diskTotalGb: 0, diskFreeGb: 0, diskUsagePercent: 0 }
+  }
   const out = await runPowerShell(
     "$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='C:'\" | Select-Object Size, FreeSpace; if ($d) { Write-Output \"$($d.Size),$($d.FreeSpace)\" }"
   )
@@ -71,6 +75,7 @@ async function measureDisk() {
 
 // 4. Real Windows Startup Apps (Registry Run keys + User Startup folder)
 async function measureStartupApps() {
+  if (process.platform !== 'win32') return { startupAppsCount: 0, startupApps: [] }
   const script = `
     $apps = @()
     foreach ($key in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run')) {
@@ -99,14 +104,14 @@ async function measureStartupApps() {
   }
 }
 
-// 5. Real Temp Files scanner (safe shallow/bounded walk so 60s scan stays instant)
-function scanTempDirectory(dirPath, maxEntries = 4000) {
+// 5. Real Directory Junk Scanner (depth 5 matches actions.js cleanup cleanly)
+function scanDirectoryStats(dirPath, maxEntries = 6000, maxDepth = 5) {
   let fileCount = 0
   let totalBytes = 0
   let visited = 0
 
   function walk(currentDir, depth) {
-    if (depth > 3 || visited >= maxEntries) return
+    if (depth > maxDepth || visited >= maxEntries) return
     let entries
     try {
       entries = fs.readdirSync(currentDir, { withFileTypes: true })
@@ -131,78 +136,107 @@ function scanTempDirectory(dirPath, maxEntries = 4000) {
     }
   }
 
-  walk(dirPath, 0)
+  if (dirPath && fs.existsSync(dirPath)) {
+    walk(dirPath, 0)
+  }
+
+  return { fileCount, totalBytes }
+}
+
+async function measureQuickReclaimableJunk() {
+  const temp = scanDirectoryStats(os.tmpdir(), 6000, 5)
+  let extraBytes = 0
+  let extraFiles = 0
+
+  for (const dir of [...getBrowserCacheDirs(), ...getAppCacheDirs(), ...getCrashDumpDirs()]) {
+    const st = scanDirectoryStats(dir, 2500, 4)
+    extraBytes += st.totalBytes
+    extraFiles += st.fileCount
+  }
+
+  const rb = await measureRecycleBin()
+  extraBytes += rb.bytes
+  extraFiles += rb.files
+
+  const tempFilesMb = Number((temp.totalBytes / 1024 ** 2).toFixed(1))
+  const reclaimableJunkMb = Number(((temp.totalBytes + extraBytes) / 1024 ** 2).toFixed(1))
+
   return {
-    tempFilesCount: fileCount,
-    tempFilesMb: Number((totalBytes / 1024 ** 2).toFixed(1)),
+    tempFilesCount: temp.fileCount,
+    tempFilesMb,
+    reclaimableJunkCount: temp.fileCount + extraFiles,
+    reclaimableJunkMb,
   }
 }
 
-// 6. Health Score Formula (0 - 100)
+// 6. Smooth Proportional Health Score Formula (0 - 100)
+// Reflects real improvements immediately when junk, caches, or duplicate files are permanently deleted.
 function computeHealthScore({
   cpuUsagePercent,
   ramUsagePercent,
   diskUsagePercent,
   diskFreeGb,
   startupAppsCount,
-  tempFilesMb,
+  reclaimableTotalMb,
 }) {
   let score = 100
   const issues = []
 
-  // CPU deductions (up to -20)
+  // CPU load (up to -18)
+  const cpuPenalty = Math.round(Math.max(0, (cpuUsagePercent - 35) / 65) * 18)
+  score -= cpuPenalty
   if (cpuUsagePercent >= 90) {
-    score -= 20
     issues.push(`Very high CPU load (${cpuUsagePercent}%)`)
   } else if (cpuUsagePercent >= 75) {
-    score -= 10
     issues.push(`Elevated CPU load (${cpuUsagePercent}%)`)
-  } else if (cpuUsagePercent >= 60) {
-    score -= 5
   }
 
-  // RAM deductions (up to -25)
+  // RAM pressure (up to -22)
+  const ramPenalty = Math.round(Math.max(0, (ramUsagePercent - 45) / 55) * 22)
+  score -= ramPenalty
   if (ramUsagePercent >= 90) {
-    score -= 25
     issues.push(`RAM critically full (${ramUsagePercent}% used)`)
   } else if (ramUsagePercent >= 80) {
-    score -= 14
     issues.push(`High RAM usage (${ramUsagePercent}% used)`)
-  } else if (ramUsagePercent >= 70) {
-    score -= 6
   }
 
-  // Disk deductions (up to -30)
+  // Disk space fullness (up to -30)
+  let diskPenalty = Math.round(Math.max(0, (diskUsagePercent - 45) / 55) * 30)
+  if (diskFreeGb > 0 && diskFreeGb < 10) diskPenalty = Math.max(diskPenalty, 26)
+  else if (diskFreeGb > 0 && diskFreeGb < 25) diskPenalty = Math.max(diskPenalty, 16)
+  score -= diskPenalty
+
   if (diskUsagePercent >= 92 || (diskFreeGb > 0 && diskFreeGb < 10)) {
-    score -= 30
     issues.push(`Critically low disk space (${diskFreeGb} GB free)`)
   } else if (diskUsagePercent >= 82 || (diskFreeGb > 0 && diskFreeGb < 25)) {
-    score -= 15
-    issues.push(`Disk getting full (${diskUsagePercent}% used)`)
-  } else if (diskUsagePercent >= 75) {
-    score -= 6
+    issues.push(`Disk getting full (${diskUsagePercent}% used, ${diskFreeGb} GB free)`)
   }
 
-  // Startup apps deductions (up to -12)
-  if (startupAppsCount >= 16) {
-    score -= 12
-    issues.push(`${startupAppsCount} startup apps slowing boot time`)
-  } else if (startupAppsCount >= 10) {
-    score -= 7
-    issues.push(`${startupAppsCount} apps launching at Windows startup`)
-  } else if (startupAppsCount >= 6) {
-    score -= 3
+  // Reclaimable junk, caches & duplicates (up to -20)
+  let junkPenalty = 0
+  if (reclaimableTotalMb >= 1500) {
+    junkPenalty = 20
+  } else if (reclaimableTotalMb > 5) {
+    const ratio =
+      (Math.log10(reclaimableTotalMb) - Math.log10(5)) / (Math.log10(1500) - Math.log10(5))
+    junkPenalty = Math.round(Math.max(0, Math.min(1, ratio)) * 20)
+  }
+  score -= junkPenalty
+
+  if (reclaimableTotalMb >= 300) {
+    issues.push(`${reclaimableTotalMb} MB of reclaimable junk/duplicates — run Clean Junk to boost health`)
+  } else if (reclaimableTotalMb >= 50) {
+    issues.push(`${reclaimableTotalMb} MB of temporary & cache files can be cleaned`)
   }
 
-  // Temp files junk deductions (up to -13)
-  if (tempFilesMb >= 1000) {
-    score -= 13
-    issues.push(`${tempFilesMb} MB of temporary junk files can be cleaned`)
-  } else if (tempFilesMb >= 300) {
-    score -= 7
-    issues.push(`${tempFilesMb} MB of temp files detected — tap Clean Junk`)
-  } else if (tempFilesMb >= 100) {
-    score -= 3
+  // Startup apps bloat (up to -10)
+  const startupPenalty =
+    startupAppsCount <= 3 ? 0 : Math.min(10, Math.round(((startupAppsCount - 3) / 15) * 10))
+  score -= startupPenalty
+  if (startupAppsCount >= 12) {
+    issues.push(`${startupAppsCount} startup apps slowing Windows boot time`)
+  } else if (startupAppsCount >= 8) {
+    issues.push(`${startupAppsCount} apps launching automatically at startup`)
   }
 
   const finalScore = Math.max(0, Math.min(100, Math.round(score)))
@@ -211,14 +245,19 @@ function computeHealthScore({
   return { healthScore: finalScore, healthStatus, issues }
 }
 
-async function runSystemScan() {
-  const [cpuUsagePercent, disk, startup] = await Promise.all([
+async function runSystemScan(storageReport = null) {
+  const [cpuUsagePercent, disk, startup, junk] = await Promise.all([
     measureCpuPercent(),
     measureDisk(),
     measureStartupApps(),
+    measureQuickReclaimableJunk(),
   ])
   const ram = measureRam()
-  const temp = scanTempDirectory(os.tmpdir())
+
+  const reclaimableTotalMb =
+    storageReport && typeof storageReport.totalReclaimableMb === 'number'
+      ? Math.max(junk.reclaimableJunkMb, storageReport.totalReclaimableMb)
+      : junk.reclaimableJunkMb
 
   const { healthScore, healthStatus, issues } = computeHealthScore({
     cpuUsagePercent,
@@ -226,7 +265,7 @@ async function runSystemScan() {
     diskUsagePercent: disk.diskUsagePercent,
     diskFreeGb: disk.diskFreeGb,
     startupAppsCount: startup.startupAppsCount,
-    tempFilesMb: temp.tempFilesMb,
+    reclaimableTotalMb,
   })
 
   return {
@@ -238,7 +277,8 @@ async function runSystemScan() {
     ...ram,
     ...disk,
     ...startup,
-    ...temp,
+    ...junk,
+    reclaimableTotalMb,
     scannedAt: new Date().toISOString(),
   }
 }
@@ -254,6 +294,7 @@ function getSystemIdentity() {
 }
 
 module.exports = {
+  computeHealthScore,
   runSystemScan,
   getSystemIdentity,
 }

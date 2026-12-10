@@ -18,7 +18,17 @@ export async function POST(req: Request) {
     if (body?.hostname) updateFields.hostname = String(body.hostname).slice(0, 80)
     if (body?.osVersion) updateFields.os_version = String(body.osVersion).slice(0, 120)
     if (metrics) {
-      updateFields.metrics = { ...metrics, reportedAt: nowIso }
+      const sanitizedMetrics: Record<string, unknown> = { ...metrics, reportedAt: nowIso }
+      if (metrics.offlineSync && typeof metrics.offlineSync === 'object') {
+        const osync = metrics.offlineSync as Record<string, unknown>
+        sanitizedMetrics.offlineSync = {
+          totalFreedMb: Number(osync.totalFreedMb || 0),
+          spaceAppsCount: Number(osync.spaceAppsCount || 0),
+          recentScans: Array.isArray(osync.recentScans) ? osync.recentScans.slice(0, 20) : [],
+          recentCleanLogs: Array.isArray(osync.recentCleanLogs) ? osync.recentCleanLogs.slice(0, 20) : [],
+        }
+      }
+      updateFields.metrics = sanitizedMetrics
     }
 
     const { error: updErr } = await admin

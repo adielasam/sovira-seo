@@ -1,20 +1,31 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage } = require('electron')
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, net } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const localDb = require('./src/localDb')
 const { loadConfig, saveConfig, clearPairing } = require('./src/config')
 const { runSystemScan, getSystemIdentity } = require('./src/scanner')
-const { cleanTempJunk, cleanApprovedItems, restartWindowsPc } = require('./src/actions')
-const { runDeepStorageScan } = require('./src/storageDoctor')
+const {
+  cleanTempJunk,
+  cleanApprovedItems,
+  cleanSingleAppCache,
+  launchAppUninstaller,
+  restartWindowsPc,
+} = require('./src/actions')
+const { runDeepStorageScan, scanSpaceConsumingApps } = require('./src/storageDoctor')
+const { initAutoUpdater, createInitialUpdateState } = require('./src/autoUpdater')
 
-const SCAN_INTERVAL_MS = 60 * 1000 // Full health scan every 60 seconds
-const COMMAND_POLL_MS = 5 * 1000 // Poll remote iPhone commands every 5 seconds
+const SCAN_INTERVAL_MS = 60 * 1000 // Local SQLite health scan every 60 seconds
+const SYNC_INTERVAL_MS = 30 * 1000 // Background Supabase sync when internet is available
+const COMMAND_POLL_MS = 8 * 1000 // Poll remote commands when paired + online
 const START_HIDDEN = process.argv.includes('--hidden')
 
 let mainWindow = null
 let tray = null
 let isQuitting = false
+let syncingInProgress = false
+let updaterController = null
+let wasOffline = false
 
-// Prevent duplicate background instances on Windows
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 if (!gotSingleInstanceLock) {
   app.quit()
@@ -33,21 +44,79 @@ let state = {
   identity: getSystemIdentity(),
   metrics: null,
   storageReport: null,
+  spaceApps: null,
+  scanHistory: [],
+  cleanLogs: [],
+  activityLog: [],
+  totalFreedMb: 0,
+  pendingSyncCount: 0,
+  lastSyncedAt: null,
+  dbPath: '',
+  lastCleanSummary: null,
   scanning: false,
   deepScanning: false,
+  appsScanning: false,
   cleaning: false,
-  syncStatus: 'idle',
+  syncing: false,
+  isOnline: true,
+  syncStatus: 'local_only',
+  offlineBanner: null,
   lastSyncError: null,
   nextScanAt: null,
   autoStartSupported: process.platform === 'win32',
   isPackaged: app.isPackaged,
-  activityLog: [],
+  updateState: createInitialUpdateState(app.getVersion()),
+}
+
+function checkOnline() {
+  try {
+    if (net && typeof net.isOnline === 'function') {
+      return Boolean(net.isOnline())
+    }
+  } catch {
+    // ignore
+  }
+  return true
+}
+
+function refreshHistoryState() {
+  const hist = localDb.getDashboardHistory()
+  state.scanHistory = hist.scanHistory
+  state.cleanLogs = hist.cleanLogs
+  state.activityLog = hist.activityLog
+  state.totalFreedMb = hist.totalFreedMb
+  state.pendingSyncCount = hist.pendingSyncCount
+  state.lastSyncedAt = hist.lastSyncedAt
+  state.dbPath = hist.dbPath
+}
+
+function hydrateInitialState() {
+  try {
+    refreshHistoryState()
+    const cachedMetrics = localDb.getCachedJson('latest_metrics')
+    const cachedStorage = localDb.getCachedJson('latest_storage_report')
+    const cachedApps = localDb.getCachedJson('latest_space_apps')
+    if (cachedMetrics) state.metrics = cachedMetrics
+    if (cachedStorage) state.storageReport = cachedStorage
+    if (cachedApps) state.spaceApps = cachedApps
+  } catch (err) {
+    // non-fatal on fresh launch
+    console.error('SQLite hydrate warning:', err)
+  }
+
+  state.isOnline = checkOnline()
+  if (!state.isOnline) {
+    state.syncStatus = 'offline'
+    state.offlineBanner = 'Offline — saved locally, will sync later'
+  } else {
+    state.syncStatus = state.config.deviceToken ? 'connected' : 'local_only'
+    state.offlineBanner = null
+  }
 }
 
 function applyAutoStartSetting(enabled) {
   if (process.platform !== 'win32') return
   try {
-    // Only register Windows startup entry cleanly when packaged as .exe (avoids launching raw electron.exe in dev)
     if (app.isPackaged) {
       app.setLoginItemSettings({
         openAtLogin: Boolean(enabled),
@@ -61,10 +130,15 @@ function applyAutoStartSetting(enabled) {
 }
 
 function addLog(text, type = 'info') {
-  state.activityLog = [
-    { id: Date.now() + Math.random(), text, type, time: new Date().toISOString() },
-    ...state.activityLog,
-  ].slice(0, 20)
+  try {
+    localDb.addActivityLog(text, type)
+    refreshHistoryState()
+  } catch {
+    state.activityLog = [
+      { id: Date.now() + Math.random(), text, type, time: new Date().toISOString() },
+      ...(state.activityLog || []),
+    ].slice(0, 25)
+  }
   broadcastState()
 }
 
@@ -77,9 +151,13 @@ function broadcastState() {
 
 function updateTrayTooltip() {
   if (!tray) return
-  const score = state.metrics ? `${state.metrics.healthScore}/100` : 'Scanning...'
-  const status = state.config.deviceToken ? 'Connected' : 'Not Paired'
-  tray.setToolTip(`Sovira PC Doctor — Health: ${score} (${status})`)
+  const score = state.metrics ? `${state.metrics.healthScore}%` : 'Scanning...'
+  const netState = !state.isOnline
+    ? 'Offline (Local SQLite)'
+    : state.config.deviceToken
+    ? 'Synced'
+    : 'Local Mode'
+  tray.setToolTip(`Sovira PC Doctor — Health: ${score} (${netState})`)
 }
 
 function getAppIcon() {
@@ -88,16 +166,20 @@ function getAppIcon() {
     return nativeImage.createFromPath(pngPath)
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <rect width="32" height="32" rx="8" fill="#2563EB"/>
+    <rect width="32" height="32" rx="8" fill="#0067C0"/>
     <path d="M16 5 L25 9 V16 C25 21.5 21.2 25.8 16 27.5 C10.8 25.8 7 21.5 7 16 V9 Z" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
     <path d="M12 16 L15 19 L20.5 13" fill="none" stroke="#34D399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>`
-  return nativeImage.createFromDataURL(
-    `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
-  )
+  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`)
 }
 
 async function apiFetch(endpoint, options = {}) {
+  if (!checkOnline()) {
+    const offlineErr = new Error('Offline — saved locally, will sync later')
+    offlineErr.isOffline = true
+    throw offlineErr
+  }
+
   const base = (state.config.serverUrl || 'https://www.sovira.com.ng').replace(/\/$/, '')
   const headers = {
     'Content-Type': 'application/json',
@@ -106,7 +188,12 @@ async function apiFetch(endpoint, options = {}) {
   if (state.config.deviceToken) {
     headers['x-device-token'] = state.config.deviceToken
   }
-  const res = await fetch(`${base}${endpoint}`, { ...options, headers })
+
+  const res = await fetch(`${base}${endpoint}`, {
+    ...options,
+    headers,
+    signal: AbortSignal.timeout(options.timeoutMs || 5000),
+  })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const err = new Error(data.error || `Server error (${res.status})`)
@@ -119,20 +206,21 @@ async function apiFetch(endpoint, options = {}) {
 async function executeRemoteCommands(commands = []) {
   for (const cmd of commands) {
     const payload = cmd.result && typeof cmd.result === 'object' ? cmd.result : {}
-    addLog(`Remote iPhone command received: ${cmd.type.replace('_', ' ')}`, 'remote')
+    addLog(`Remote command received: ${cmd.type.replace('_', ' ')}`, 'remote')
     try {
       if (cmd.type === 'scan' && payload.mode === 'deep_storage') {
         state.deepScanning = true
         broadcastState()
         const report = await runDeepStorageScan()
         state.storageReport = report
+        localDb.saveCachedJson('latest_storage_report', report)
         state.deepScanning = false
         const freshMetrics = await performScan(false)
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
           method: 'POST',
           body: JSON.stringify({
             status: 'completed',
-            message: `Deep storage scan found ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates, ${report.totalJunkMb} MB junk). Review & approve before deleting.`,
+            message: `Deep scan found ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates).`,
             result: {
               totalReclaimableMb: report.totalReclaimableMb,
               duplicateFilesCount: report.duplicateFilesCount,
@@ -141,7 +229,7 @@ async function executeRemoteCommands(commands = []) {
             metrics: { ...freshMetrics, storageReport: report },
           }),
         })
-        addLog(`Deep scan found ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates)`, 'success')
+        addLog(`Deep scan found ${report.totalReclaimableMb} MB reclaimable`, 'success')
       } else if (cmd.type === 'scan') {
         const freshMetrics = await performScan(false)
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
@@ -149,51 +237,31 @@ async function executeRemoteCommands(commands = []) {
           body: JSON.stringify({
             status: 'completed',
             message: `Health scan finished: ${freshMetrics.healthScore}/100 (${freshMetrics.healthStatus})`,
-            metrics: state.storageReport
-              ? { ...freshMetrics, storageReport: state.storageReport }
-              : freshMetrics,
+            metrics: state.storageReport ? { ...freshMetrics, storageReport: state.storageReport } : freshMetrics,
           }),
         })
-        addLog(`Remote scan completed: ${freshMetrics.healthScore}/100`, 'success')
       } else if (cmd.type === 'clean_junk' && payload.mode === 'approved_cleanup') {
-        state.cleaning = true
-        broadcastState()
-        const cleanResult = await cleanApprovedItems({
-          categories: payload.categories || [],
-          filePaths: payload.filePaths || [],
-        })
-        const refreshedReport = await runDeepStorageScan()
-        state.storageReport = refreshedReport
-        state.cleaning = false
-        const freshMetrics = await performScan(false)
+        const { result, metrics } = await runApprovedCleanupFlow(payload, 'remote_deep_clean')
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
           method: 'POST',
           body: JSON.stringify({
             status: 'completed',
-            message: cleanResult.message,
-            result: cleanResult,
-            metrics: { ...freshMetrics, storageReport: refreshedReport },
+            message: result.message,
+            result,
+            metrics: state.storageReport ? { ...metrics, storageReport: state.storageReport } : metrics,
           }),
         })
-        addLog(cleanResult.message, 'success')
       } else if (cmd.type === 'clean_junk') {
-        state.cleaning = true
-        broadcastState()
-        const cleanResult = cleanTempJunk()
-        state.cleaning = false
-        const freshMetrics = await performScan(false)
+        const { result, metrics } = await runQuickCleanFlow('remote_clean_junk')
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
           method: 'POST',
           body: JSON.stringify({
             status: 'completed',
-            message: cleanResult.message,
-            result: cleanResult,
-            metrics: state.storageReport
-              ? { ...freshMetrics, storageReport: state.storageReport }
-              : freshMetrics,
+            message: result.message,
+            result,
+            metrics: state.storageReport ? { ...metrics, storageReport: state.storageReport } : metrics,
           }),
         })
-        addLog(cleanResult.message, 'success')
       } else if (cmd.type === 'restart') {
         const restartResult = await restartWindowsPc()
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
@@ -214,57 +282,136 @@ async function executeRemoteCommands(commands = []) {
       try {
         await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
           method: 'POST',
-          body: JSON.stringify({
-            status: 'failed',
-            message: err.message,
-          }),
+          body: JSON.stringify({ status: 'failed', message: err.message }),
         })
       } catch {
-        // ignore secondary report failure
+        // offline or non-fatal
       }
     }
   }
 }
 
-async function performScan(syncToCloud = true) {
-  state.scanning = true
-  broadcastState()
+async function syncPendingToCloud() {
+  if (syncingInProgress) return state
+  syncingInProgress = true
+
   try {
-    const metrics = await runSystemScan()
+    const online = checkOnline()
+    state.isOnline = online
+    const cameBackOnline = wasOffline && online
+    wasOffline = !online
+
+    if (cameBackOnline && updaterController) {
+      const lastMs = state.updateState?.lastCheckedAt
+        ? new Date(state.updateState.lastCheckedAt).getTime()
+        : 0
+      if (Date.now() - lastMs > 30 * 60 * 1000) {
+        void updaterController.checkForUpdates(false)
+      }
+    }
+
+    if (!online) {
+      state.syncStatus = 'offline'
+      state.offlineBanner = 'Offline — saved locally, will sync later'
+      refreshHistoryState()
+      broadcastState()
+      return state
+    }
+
+    if (!state.config.deviceToken) {
+      state.syncStatus = 'local_only'
+      state.offlineBanner = null
+      refreshHistoryState()
+      broadcastState()
+      return state
+    }
+
+    state.syncing = true
+    broadcastState()
+
+    const unsynced = localDb.getUnsyncedRecords(20)
+    const hist = localDb.getDashboardHistory()
+
+    const payloadMetrics = {
+      ...(state.metrics || {}),
+      ...(state.storageReport ? { storageReport: state.storageReport } : {}),
+      offlineSync: {
+        totalFreedMb: hist.totalFreedMb,
+        spaceAppsCount: state.spaceApps?.apps?.length || 0,
+        recentScans: unsynced.scans,
+        recentCleanLogs: unsynced.cleanLogs,
+      },
+    }
+
+    const resp = await apiFetch('/api/pc-doctor/agent/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({
+        hostname: state.identity.hostname,
+        osVersion: state.identity.osVersion,
+        metrics: payloadMetrics,
+      }),
+    })
+
+    localDb.markRecordsSynced(
+      unsynced.scans.map((s) => s.id),
+      unsynced.cleanLogs.map((c) => c.id)
+    )
+
+    state.isOnline = true
+    state.syncStatus = 'connected'
+    state.offlineBanner = null
+    state.lastSyncError = null
+    if (resp.pcName && resp.pcName !== state.config.pcName) {
+      state.config = saveConfig({ pcName: resp.pcName })
+    }
+    refreshHistoryState()
+
+    if (Array.isArray(resp.commands) && resp.commands.length > 0) {
+      await executeRemoteCommands(resp.commands)
+    }
+  } catch (err) {
+    if (err.status === 401) {
+      state.config = clearPairing()
+      state.syncStatus = 'unpaired'
+      state.offlineBanner = null
+      addLog('This PC was unpaired remotely. Local mode remains active.', 'warn')
+    } else {
+      state.isOnline = checkOnline()
+      state.syncStatus = 'offline'
+      state.lastSyncError = err.message
+      state.offlineBanner = 'Offline — saved locally, will sync later'
+    }
+  } finally {
+    syncingInProgress = false
+    state.syncing = false
+    refreshHistoryState()
+    broadcastState()
+  }
+
+  return state
+}
+
+async function performScan(triggerBackgroundSync = true) {
+  state.scanning = true
+  state.isOnline = checkOnline()
+  if (!state.isOnline) {
+    state.syncStatus = 'offline'
+    state.offlineBanner = 'Offline — saved locally, will sync later'
+  }
+  broadcastState()
+
+  try {
+    const metrics = await runSystemScan(state.storageReport)
     state.metrics = metrics
     state.nextScanAt = new Date(Date.now() + SCAN_INTERVAL_MS).toISOString()
 
-    if (syncToCloud && state.config.deviceToken) {
-      try {
-        const payloadMetrics = state.storageReport
-          ? { ...metrics, storageReport: state.storageReport }
-          : metrics
-        const resp = await apiFetch('/api/pc-doctor/agent/heartbeat', {
-          method: 'POST',
-          body: JSON.stringify({
-            hostname: state.identity.hostname,
-            osVersion: state.identity.osVersion,
-            metrics: payloadMetrics,
-          }),
-        })
-        state.syncStatus = 'connected'
-        state.lastSyncError = null
-        if (resp.pcName && resp.pcName !== state.config.pcName) {
-          state.config = saveConfig({ pcName: resp.pcName })
-        }
-        if (Array.isArray(resp.commands) && resp.commands.length > 0) {
-          await executeRemoteCommands(resp.commands)
-        }
-      } catch (err) {
-        if (err.status === 401) {
-          state.config = clearPairing()
-          state.syncStatus = 'unpaired'
-          addLog('This PC was disconnected from the dashboard. Re-pair with a new code.', 'warn')
-        } else {
-          state.syncStatus = 'offline'
-          state.lastSyncError = err.message
-        }
-      }
+    // Always write to local SQLite first (100% offline-first)
+    localDb.saveScanResult(metrics)
+    refreshHistoryState()
+    broadcastState()
+
+    if (triggerBackgroundSync) {
+      void syncPendingToCloud()
     }
     return metrics
   } finally {
@@ -273,11 +420,108 @@ async function performScan(syncToCloud = true) {
   }
 }
 
+async function runQuickCleanFlow(mode = 'clean_junk') {
+  state.cleaning = true
+  broadcastState()
+  const healthBefore = state.metrics ? state.metrics.healthScore : null
+  try {
+    const cleanRes = await cleanTempJunk()
+    if (state.storageReport) {
+      state.storageReport = await runDeepStorageScan()
+      localDb.saveCachedJson('latest_storage_report', state.storageReport)
+    }
+    const freshMetrics = await performScan(false)
+    const healthAfter = freshMetrics.healthScore
+
+    localDb.saveCleanLog({
+      mode,
+      freedMb: cleanRes.freedMb,
+      removedFiles: cleanRes.removedFiles,
+      skippedFiles: cleanRes.skippedFiles,
+      healthBefore,
+      healthAfter,
+      summary: cleanRes.message,
+      details: cleanRes,
+    })
+
+    state.lastCleanSummary = {
+      mode,
+      freedMb: cleanRes.freedMb,
+      removedFiles: cleanRes.removedFiles,
+      skippedFiles: cleanRes.skippedFiles,
+      healthBefore,
+      healthAfter,
+      message: cleanRes.message,
+      at: new Date().toISOString(),
+    }
+
+    addLog(
+      `${cleanRes.message} Health: ${healthBefore ?? '--'}% -> ${healthAfter}%`,
+      'success'
+    )
+    void syncPendingToCloud()
+    return { result: cleanRes, metrics: freshMetrics }
+  } finally {
+    state.cleaning = false
+    refreshHistoryState()
+    broadcastState()
+  }
+}
+
+async function runApprovedCleanupFlow(payload, mode = 'deep_clean') {
+  state.cleaning = true
+  broadcastState()
+  const healthBefore = state.metrics ? state.metrics.healthScore : null
+  try {
+    const cleanRes = await cleanApprovedItems(payload || {})
+    state.storageReport = await runDeepStorageScan()
+    localDb.saveCachedJson('latest_storage_report', state.storageReport)
+    const freshMetrics = await performScan(false)
+    const healthAfter = freshMetrics.healthScore
+
+    localDb.saveCleanLog({
+      mode,
+      freedMb: cleanRes.freedMb,
+      removedFiles: cleanRes.removedFiles,
+      skippedFiles: cleanRes.skippedFiles,
+      healthBefore,
+      healthAfter,
+      summary: cleanRes.message,
+      details: cleanRes,
+    })
+
+    state.lastCleanSummary = {
+      mode,
+      freedMb: cleanRes.freedMb,
+      removedFiles: cleanRes.removedFiles,
+      skippedFiles: cleanRes.skippedFiles,
+      healthBefore,
+      healthAfter,
+      message: cleanRes.message,
+      at: new Date().toISOString(),
+    }
+
+    addLog(
+      `${cleanRes.message} Health: ${healthBefore ?? '--'}% -> ${healthAfter}%`,
+      'success'
+    )
+    void syncPendingToCloud()
+    return { result: cleanRes, metrics: freshMetrics }
+  } finally {
+    state.cleaning = false
+    refreshHistoryState()
+    broadcastState()
+  }
+}
+
 async function pollCommands() {
-  if (!state.config.deviceToken || state.scanning || state.deepScanning || state.cleaning) return
+  if (!state.config.deviceToken || !checkOnline()) return
+  if (state.scanning || state.deepScanning || state.cleaning || syncingInProgress) return
   try {
     const resp = await apiFetch('/api/pc-doctor/agent/commands')
+    state.isOnline = true
     state.syncStatus = 'connected'
+    state.offlineBanner = null
     state.lastSyncError = null
     if (Array.isArray(resp.commands) && resp.commands.length > 0) {
       await executeRemoteCommands(resp.commands)
@@ -288,7 +532,9 @@ async function pollCommands() {
       state.syncStatus = 'unpaired'
       addLog('Device unpaired remotely from dashboard.', 'warn')
     } else {
+      state.isOnline = checkOnline()
       state.syncStatus = 'offline'
+      state.offlineBanner = 'Offline — saved locally, will sync later'
       state.lastSyncError = err.message
     }
     broadcastState()
@@ -296,6 +542,7 @@ async function pollCommands() {
 }
 
 function buildTrayMenu() {
+  const updateReady = state.updateState?.status === 'downloaded'
   return Menu.buildFromTemplate([
     {
       label: 'Open Sovira PC Doctor',
@@ -307,19 +554,34 @@ function buildTrayMenu() {
       },
     },
     {
-      label: 'Scan Now',
+      label: 'Scan PC Health Now',
       click: () => {
-        performScan(true)
+        void performScan(true)
       },
     },
     {
-      label: 'Clean Temp Junk',
-      click: async () => {
-        const res = cleanTempJunk()
-        addLog(res.message, 'success')
-        await performScan(true)
+      label: 'Clean Junk Permanently',
+      click: () => {
+        void runQuickCleanFlow('tray_clean_junk')
       },
     },
+    ...(updateReady
+      ? [
+          {
+            label: `Restart & Install Update (v${state.updateState.availableVersion || 'new'})`,
+            click: () => {
+              if (updaterController) updaterController.quitAndInstall()
+            },
+          },
+        ]
+      : [
+          {
+            label: 'Check for Updates',
+            click: () => {
+              if (updaterController) void updaterController.checkForUpdates(true)
+            },
+          },
+        ]),
     { type: 'separator' },
     {
       label: 'Start automatically with Windows',
@@ -329,9 +591,7 @@ function buildTrayMenu() {
         state.config = saveConfig({ autoStart: menuItem.checked })
         applyAutoStartSetting(menuItem.checked)
         addLog(
-          menuItem.checked
-            ? 'Auto-start on Windows boot enabled'
-            : 'Auto-start on Windows boot disabled',
+          menuItem.checked ? 'Auto-start on Windows boot enabled' : 'Auto-start on Windows boot disabled',
           'info'
         )
         broadcastState()
@@ -339,7 +599,7 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: 'Quit Agent',
+      label: 'Quit Sovira PC Doctor',
       click: () => {
         isQuitting = true
         app.quit()
@@ -350,12 +610,12 @@ function buildTrayMenu() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 480,
-    height: 780,
-    minWidth: 420,
-    minHeight: 640,
+    width: 1040,
+    height: 720,
+    minWidth: 840,
+    minHeight: 580,
     show: !START_HIDDEN,
-    backgroundColor: '#070B14',
+    backgroundColor: '#f3f6fb',
     title: 'Sovira PC Doctor',
     icon: getAppIcon(),
     autoHideMenuBar: true,
@@ -368,7 +628,6 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'src', 'renderer', 'index.html'))
 
-  // Minimize to Windows system tray when closed so 60-second monitoring stays running
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault()
@@ -389,7 +648,7 @@ function createSystemTray() {
   updateTrayTooltip()
 }
 
-// --- IPC Handlers ---
+// --- IPC Handlers (all 100% functional offline) ---
 ipcMain.handle('agent:get-state', () => state)
 
 ipcMain.handle('agent:set-auto-start', (_event, enabled) => {
@@ -397,9 +656,7 @@ ipcMain.handle('agent:set-auto-start', (_event, enabled) => {
   applyAutoStartSetting(state.config.autoStart)
   if (tray) tray.setContextMenu(buildTrayMenu())
   addLog(
-    state.config.autoStart
-      ? 'Auto-start on Windows boot enabled'
-      : 'Auto-start on Windows boot disabled',
+    state.config.autoStart ? 'Auto-start on Windows boot enabled' : 'Auto-start on Windows boot disabled',
     'info'
   )
   broadcastState()
@@ -419,10 +676,8 @@ ipcMain.handle('agent:pair', async (_event, { code, serverUrl }) => {
   }
   const resp = await apiFetch('/api/pc-doctor/agent/pair', {
     method: 'POST',
-    body: JSON.stringify({
-      code,
-      ...state.identity,
-    }),
+    body: JSON.stringify({ code, ...state.identity }),
+    timeoutMs: 8000,
   })
   state.config = saveConfig({
     pcId: resp.pcId,
@@ -432,45 +687,43 @@ ipcMain.handle('agent:pair', async (_event, { code, serverUrl }) => {
     pairedAt: new Date().toISOString(),
   })
   state.syncStatus = 'connected'
+  state.offlineBanner = null
   state.lastSyncError = null
   addLog(`Paired with ${resp.ownerEmail || 'Sovira account'} as "${resp.pcName}"`, 'success')
-  await performScan(true)
+  await syncPendingToCloud()
   return state
 })
 
 ipcMain.handle('agent:unpair', () => {
   state.config = clearPairing()
-  state.syncStatus = 'unpaired'
-  addLog('Unpaired from cloud dashboard. Remote control is now locked.', 'warn')
+  state.syncStatus = 'local_only'
+  state.lastSyncError = null
+  addLog('Unpaired from cloud dashboard. Offline SQLite storage remains active.', 'warn')
   broadcastState()
   return state
 })
 
 ipcMain.handle('agent:scan-now', async () => {
-  addLog('Manual health scan triggered on this PC', 'info')
+  addLog('Manual PC health scan completed locally', 'info')
   await performScan(true)
   return state
 })
 
 ipcMain.handle('agent:clean-junk', async () => {
-  state.cleaning = true
-  broadcastState()
-  const res = cleanTempJunk()
-  state.cleaning = false
-  addLog(res.message, 'success')
-  await performScan(true)
-  return { state, result: res }
+  const { result } = await runQuickCleanFlow('clean_junk')
+  return { state, result }
 })
 
 ipcMain.handle('agent:deep-storage-scan', async () => {
   state.deepScanning = true
   broadcastState()
-  addLog('Running deep scan for useless junk, caches & duplicate files...', 'info')
+  addLog('Running deep scan for junk, caches & duplicate files...', 'info')
   try {
     const report = await runDeepStorageScan()
     state.storageReport = report
+    localDb.saveCachedJson('latest_storage_report', report)
     addLog(
-      `Deep scan complete: ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates found)`,
+      `Deep scan found ${report.totalReclaimableMb} MB reclaimable (${report.duplicateFilesCount} duplicates)`,
       'success'
     )
     await performScan(true)
@@ -482,32 +735,147 @@ ipcMain.handle('agent:deep-storage-scan', async () => {
 })
 
 ipcMain.handle('agent:clean-approved', async (_event, payload) => {
-  state.cleaning = true
+  const { result } = await runApprovedCleanupFlow(payload, 'deep_clean')
+  return { state, result }
+})
+
+ipcMain.handle('agent:scan-apps', async () => {
+  state.appsScanning = true
   broadcastState()
+  addLog('Scanning space-consuming Windows apps & AppData folders...', 'info')
   try {
-    const res = await cleanApprovedItems(payload || {})
-    addLog(res.message, 'success')
-    state.storageReport = await runDeepStorageScan()
-    await performScan(true)
-    return { state, result: res }
+    const report = await scanSpaceConsumingApps()
+    state.spaceApps = report
+    localDb.saveCachedJson('latest_space_apps', report)
+    addLog(`Detected ${report.apps.length} space-consuming apps (${report.totalMeasuredMb} MB tracked)`, 'success')
+    void syncPendingToCloud()
+    return state
   } finally {
-    state.cleaning = false
+    state.appsScanning = false
     broadcastState()
   }
 })
 
-app.whenReady().then(() => {
-  // Enable Windows boot auto-start automatically when installed as .exe
+ipcMain.handle('agent:clean-app-cache', async (_event, { appDataPath, appName }) => {
+  state.cleaning = true
+  broadcastState()
+  const healthBefore = state.metrics ? state.metrics.healthScore : null
+  try {
+    const res = cleanSingleAppCache(appDataPath, appName)
+    state.spaceApps = await scanSpaceConsumingApps()
+    localDb.saveCachedJson('latest_space_apps', state.spaceApps)
+    const freshMetrics = await performScan(false)
+    const healthAfter = freshMetrics.healthScore
+
+    localDb.saveCleanLog({
+      mode: 'app_cache_clean',
+      freedMb: res.freedMb,
+      removedFiles: res.removedFiles,
+      skippedFiles: res.skippedFiles,
+      healthBefore,
+      healthAfter,
+      summary: res.message,
+      details: res,
+    })
+
+    state.lastCleanSummary = {
+      mode: 'app_cache_clean',
+      freedMb: res.freedMb,
+      removedFiles: res.removedFiles,
+      skippedFiles: res.skippedFiles,
+      healthBefore,
+      healthAfter,
+      message: res.message,
+      at: new Date().toISOString(),
+    }
+
+    addLog(res.message, 'success')
+    void syncPendingToCloud()
+    return { state, result: res }
+  } finally {
+    state.cleaning = false
+    refreshHistoryState()
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:open-path', async (_event, folderPath) => {
+  if (!folderPath || typeof folderPath !== 'string') return false
+  const resolved = path.resolve(folderPath)
+  if (!fs.existsSync(resolved)) return false
+  await shell.openPath(resolved)
+  return true
+})
+
+ipcMain.handle('agent:uninstall-app', async (_event, uninstallString) => {
+  const res = await launchAppUninstaller(uninstallString)
+  if (!res.launched && process.platform === 'win32') {
+    await shell.openExternal('ms-settings:appsfeatures')
+  }
+  addLog('Opened app uninstaller in Windows.', 'info')
+  return res
+})
+
+ipcMain.handle('agent:sync-now', async () => {
+  await syncPendingToCloud()
+  return state
+})
+
+ipcMain.handle('agent:check-for-updates', async () => {
+  if (updaterController) {
+    await updaterController.checkForUpdates(true)
+  }
+  return state
+})
+
+ipcMain.handle('agent:install-update', () => {
+  if (updaterController) {
+    return updaterController.quitAndInstall()
+  }
+  return false
+})
+
+app.whenReady().then(async () => {
+  hydrateInitialState()
   applyAutoStartSetting(state.config.autoStart !== false)
   createWindow()
   createSystemTray()
 
-  // Initial scan on boot + 60-second background monitoring loop
-  performScan(true)
-  setInterval(() => performScan(true), SCAN_INTERVAL_MS)
-  setInterval(() => pollCommands(), COMMAND_POLL_MS)
+  updaterController = initAutoUpdater({
+    app,
+    net,
+    onUpdate: (nextUpdateState) => {
+      state.updateState = nextUpdateState
+      if (tray) tray.setContextMenu(buildTrayMenu())
+      broadcastState()
+    },
+    onLog: (msg, level) => addLog(msg, level),
+    onBeforeQuitForInstall: () => {
+      isQuitting = true
+      localDb.closeDb()
+    },
+  })
+  updaterController.startSchedule()
+
+  // Initial local scan immediately (zero internet dependency), then non-blocking sync loops
+  await performScan(true)
+  void scanSpaceConsumingApps()
+    .then((apps) => {
+      state.spaceApps = apps
+      localDb.saveCachedJson('latest_space_apps', apps)
+      broadcastState()
+    })
+    .catch(() => {})
+
+  setInterval(() => void performScan(true), SCAN_INTERVAL_MS)
+  setInterval(() => void syncPendingToCloud(), SYNC_INTERVAL_MS)
+  setInterval(() => void pollCommands(), COMMAND_POLL_MS)
+})
+
+app.on('before-quit', () => {
+  localDb.closeDb()
 })
 
 app.on('window-all-closed', () => {
-  // Keep running silently in system tray on Windows
+  // Keep running silently in Windows system tray
 })

@@ -44,7 +44,10 @@ jobs:
             - Automatically monitors CPU, RAM, disk space, startup apps, and temp files every 60 seconds.
             - Starts silently in the Windows System Tray on boot.
             - Pairs securely to `sovira.com.ng/pc-doctor-app` / `pc-doctor.sovira.com.ng` via a 6-character owner code.
-          files: apps/pc-doctor-agent/dist/Sovira-PC-Doctor-Setup.exe
+          files: |
+            apps/pc-doctor-agent/dist/Sovira-PC-Doctor-Setup.exe
+            apps/pc-doctor-agent/dist/Sovira-PC-Doctor-Setup.exe.blockmap
+            apps/pc-doctor-agent/dist/latest.yml
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

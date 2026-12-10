@@ -8,6 +8,13 @@ contextBridge.exposeInMainWorld('soviraAgent', {
   cleanJunk: () => ipcRenderer.invoke('agent:clean-junk'),
   deepStorageScan: () => ipcRenderer.invoke('agent:deep-storage-scan'),
   cleanApproved: (payload) => ipcRenderer.invoke('agent:clean-approved', payload),
+  scanApps: () => ipcRenderer.invoke('agent:scan-apps'),
+  cleanAppCache: (payload) => ipcRenderer.invoke('agent:clean-app-cache', payload),
+  openPath: (folderPath) => ipcRenderer.invoke('agent:open-path', folderPath),
+  uninstallApp: (uninstallString) => ipcRenderer.invoke('agent:uninstall-app', uninstallString),
+  syncNow: () => ipcRenderer.invoke('agent:sync-now'),
+  checkForUpdates: () => ipcRenderer.invoke('agent:check-for-updates'),
+  installUpdate: () => ipcRenderer.invoke('agent:install-update'),
   setAutoStart: (enabled) => ipcRenderer.invoke('agent:set-auto-start', enabled),
   updateServerUrl: (url) => ipcRenderer.invoke('agent:update-server-url', url),
   onStateUpdate: (callback) => {

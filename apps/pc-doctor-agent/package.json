@@ -1,18 +1,26 @@
 {
   "name": "sovira-pc-doctor-agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sovira PC Doctor Windows Desktop Agent — 60s health checks, junk cleaner & iPhone remote control",
   "author": "Sovira (Dorvas Technologies)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:exe": "electron-builder --win nsis",
+    "build:exe": "electron-builder --win nsis --publish never",
     "scan:cli": "node -e \"require('./src/scanner').runSystemScan().then(r => console.log(JSON.stringify(r, null, 2)))\""
   },
   "build": {
     "appId": "ng.com.sovira.pcdoctor",
     "productName": "Sovira PC Doctor",
     "copyright": "Copyright © 2026 Sovira (Dorvas Technologies)",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "adielasam",
+        "repo": "sovira-seo",
+        "releaseType": "release"
+      }
+    ],
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -50,5 +58,8 @@
   "devDependencies": {
     "electron": "^35.2.0",
     "electron-builder": "^26.0.12"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
