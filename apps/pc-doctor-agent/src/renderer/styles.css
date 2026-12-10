@@ -1044,3 +1044,33 @@ body {
 .hidden {
   display: none !important;
 }
+
+.health-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.health-legend span {
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.hl-ok {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.hl-fair {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.hl-bad {
+  background: #fff1f2;
+  color: #be123c;
+}

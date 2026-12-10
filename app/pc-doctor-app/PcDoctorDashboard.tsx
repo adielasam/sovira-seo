@@ -29,6 +29,9 @@ import {
   X,
   Unplug,
   Download,
+  MapPin,
+  ExternalLink,
+  Fingerprint,
 } from 'lucide-react'
 import {
   HealthRing,
@@ -252,7 +255,9 @@ export default function PcDoctorDashboard() {
       })
       const labels = {
         scan:
-          payload?.mode === 'deep_storage'
+          payload?.mode === 'locate_pc'
+            ? 'Find My PC ping sent — live coordinates will update in seconds.'
+            : payload?.mode === 'deep_storage'
             ? 'Deep Storage & Duplicate scan queued — results will appear below in a few seconds.'
             : 'Scan Now queued — Windows agent will report fresh health in seconds.',
         clean_junk:
@@ -541,6 +546,19 @@ export default function PcDoctorDashboard() {
                   {getScoreColor(selectedPc.metrics?.healthScore).label}
                 </span>
 
+                {/* Health Score Guide Legend */}
+                <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                    80–100 Normal
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                    55–79 Fair
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300">
+                    0–54 Needs Clean
+                  </span>
+                </div>
+
                 <p className="text-xs text-slate-500 mt-3 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5" />
                   Last sync: {formatRelative(selectedPc.lastSeenAt)} (auto-checks every 60s)
@@ -612,6 +630,84 @@ export default function PcDoctorDashboard() {
                 <Power className="w-6 h-6" />
                 Restart PC
               </button>
+            </div>
+
+            {/* FIND MY PC — ANTI-THEFT LOCATION & HARDWARE DNA CARD */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-bold uppercase tracking-widest text-slate-400">
+                  Find My PC &amp; Hardware DNA
+                </h2>
+                <button
+                  type="button"
+                  disabled={sendingCmd !== null}
+                  onClick={() => sendCommand(selectedPc.id, 'scan', { mode: 'locate_pc' })}
+                  className="text-xs font-bold text-cyan-400 hover:text-cyan-300 disabled:opacity-50 cursor-pointer"
+                >
+                  Locate Now
+                </button>
+              </div>
+
+              <div className="rounded-3xl bg-[#0F172A] border border-slate-800 p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                      <MapPin className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-white truncate">
+                        {selectedPc.metrics?.location
+                          ? [
+                              selectedPc.metrics.location.city,
+                              selectedPc.metrics.location.region,
+                              selectedPc.metrics.location.country,
+                            ]
+                              .filter(Boolean)
+                              .join(', ') || 'Location Pending'
+                          : 'Waiting for v1.3.0 location sync'}
+                      </div>
+                      <div className="text-xs text-slate-400 mt-0.5 truncate">
+                        {selectedPc.metrics?.location
+                          ? `${selectedPc.metrics.location.source} • IP ${selectedPc.metrics.location.publicIp || '--'}`
+                          : 'Tap "Locate Now" to ping PC coordinates'}
+                      </div>
+                      {selectedPc.metrics?.location?.latitude != null &&
+                        selectedPc.metrics?.location?.longitude != null && (
+                          <div className="text-[11px] font-mono text-cyan-300 mt-1">
+                            {Number(selectedPc.metrics.location.latitude).toFixed(5)},{' '}
+                            {Number(selectedPc.metrics.location.longitude).toFixed(5)}
+                          </div>
+                        )}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedPc.metrics?.location?.mapsUrl && (
+                  <a
+                    href={selectedPc.metrics.location.mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[48px] rounded-2xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 font-bold text-sm flex items-center justify-center gap-2 transition-all"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    Open Live Location on Google Maps
+                  </a>
+                )}
+
+                {selectedPc.metrics?.pcDna && (
+                  <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-slate-400 truncate">
+                      <Fingerprint className="w-4 h-4 text-indigo-400 shrink-0" />
+                      <span className="truncate font-mono">
+                        DNA: {selectedPc.metrics.pcDna.hardwareUuid}
+                      </span>
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 font-bold shrink-0">
+                      {selectedPc.metrics.pcDna.appsCount} apps backed up
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* STORAGE DOCTOR & DUPLICATE FINDER (WITH OWNER PERMISSION) */}

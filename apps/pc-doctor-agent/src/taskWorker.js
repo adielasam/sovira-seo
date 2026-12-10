@@ -9,6 +9,12 @@ const {
   endUserProcess,
   setStartupAppEnabled,
 } = require('./actions')
+const {
+  scanDeletedFiles,
+  restoreDeletedFile,
+  capturePcDnaAndApps,
+  locatePc,
+} = require('./recoveryAndTracking')
 
 async function run() {
   const { task, args = [] } = workerData || {}
@@ -41,6 +47,18 @@ async function run() {
       break
     case 'setStartupAppEnabled':
       result = await setStartupAppEnabled(...args)
+      break
+    case 'scanDeletedFiles':
+      result = await scanDeletedFiles(...args)
+      break
+    case 'restoreDeletedFile':
+      result = await restoreDeletedFile(...args)
+      break
+    case 'capturePcDnaAndApps':
+      result = await capturePcDnaAndApps(...args)
+      break
+    case 'locatePc':
+      result = await locatePc(...args)
       break
     default:
       throw new Error(`Unknown worker task: ${task}`)

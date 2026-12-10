@@ -79,6 +79,15 @@
             <span>Space-Consuming Apps</span>
             <span id="navAppsBadge" class="nav-pill hidden">0</span>
           </button>
+          <button type="button" class="nav-item" data-tab="recovery">
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s7-5.5 7-12a7 7 0 1 0-14 0c0 6.5 7 12 7 12z"/>
+                <circle cx="12" cy="10" r="2.5"/>
+              </svg>
+            </span>
+            <span>Recovery &amp; Tracker</span>
+          </button>
           <button type="button" class="nav-item" data-tab="history">
             <span class="nav-icon">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -184,6 +193,11 @@
                 </div>
               </div>
               <div id="scoreStatusBadge" class="status-badge">Scanning...</div>
+              <div class="health-legend">
+                <span class="hl-ok">80–100% Normal</span>
+                <span class="hl-fair">55–79% Fair</span>
+                <span class="hl-bad">0–54% Needs Clean</span>
+              </div>
               <p id="scoreHintText" class="muted-xs">Score improves immediately when junk, duplicates &amp; memory are optimized.</p>
             </div>
 
@@ -377,7 +391,72 @@
           </div>
         </section>
 
-        <!-- VIEW 5: CLOUD SYNC & SETTINGS -->
+        <!-- VIEW 5: RECOVERY & FIND MY PC TRACKER -->
+        <section id="tab-recovery" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>File Recovery, PC DNA &amp; Find My PC</h2>
+              <p class="muted-sm">Restore deleted files, back up your software list for post-format recovery, and track PC location.</p>
+            </div>
+            <div class="head-actions">
+              <button id="locatePcBtn" type="button" class="btn btn-primary">Locate PC Now</button>
+              <button id="scanDeletedBtn" type="button" class="btn btn-emerald">Scan Deleted Files</button>
+            </div>
+          </div>
+
+          <!-- Anti-Theft Find My PC Location Tracker -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Find My PC — Live GPS &amp; Network Tracker</span>
+                <p id="locationSubText" class="muted-xs">Uses Windows Location Sensor + free IP geolocation (no paid API key required).</p>
+              </div>
+              <button id="openMapBtn" type="button" class="btn-outline-sm hidden">Open on Google Maps</button>
+            </div>
+            <div class="kv-grid">
+              <div><span class="muted-xs">Detected Location</span><strong id="locCityText">Detecting...</strong></div>
+              <div><span class="muted-xs">Coordinates (Lat, Lng)</span><strong id="locCoordsText">--</strong></div>
+              <div><span class="muted-xs">Public IP &amp; ISP</span><strong id="locIpText">--</strong></div>
+              <div><span class="muted-xs">Tracking Source</span><strong id="locSourceText">--</strong></div>
+            </div>
+          </div>
+
+          <!-- Deleted File Recovery -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Deleted File Recovery</span>
+                <p class="muted-xs">Recover recently deleted files back to their original folder with 1 click.</p>
+              </div>
+              <span id="deletedCountBadge" class="pill pill-neutral">Not scanned</span>
+            </div>
+            <div id="deletedFilesList" class="check-list">
+              <div class="empty-note">Click "Scan Deleted Files" above to find recoverable files on this PC.</div>
+            </div>
+          </div>
+
+          <!-- Hardware DNA & Post-Format App Backup Vault -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">PC Hardware DNA &amp; Post-Format Software Vault</span>
+                <p class="muted-xs">Recognizes this PC by Hardware UUID/Specs so you can reinstall your apps with 1 click if Windows is ever formatted.</p>
+              </div>
+              <button id="captureDnaBtn" type="button" class="btn-outline-sm">Backup Apps to Cloud</button>
+            </div>
+            <div class="kv-grid">
+              <div><span class="muted-xs">Hardware UUID</span><strong id="dnaUuidText">--</strong></div>
+              <div><span class="muted-xs">BIOS Serial / Disk</span><strong id="dnaSerialText">--</strong></div>
+              <div><span class="muted-xs">Local IP / MAC</span><strong id="dnaNetText">--</strong></div>
+              <div><span class="muted-xs">Backed-Up Apps</span><strong id="dnaAppsCountText">0 apps</strong></div>
+            </div>
+            <div id="dnaAppsList" class="check-list" style="margin-top: 12px;">
+              <div class="empty-note">Capturing installed software snapshot...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: CLOUD SYNC & SETTINGS -->
         <section id="tab-settings" class="tab-panel hidden">
           <div class="page-head">
             <div>

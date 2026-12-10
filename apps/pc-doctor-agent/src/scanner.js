@@ -55,26 +55,28 @@ function runPowerShell(script, timeoutMs = 8000) {
   })
 }
 
-// 1. Real CPU % sampled across 350ms
+// 1. Real CPU % sampled across 700ms after a brief 150ms settle delay (BEFORE spawning PowerShell)
 function measureCpuPercent() {
   return new Promise((resolve) => {
-    const start = os.cpus()
     setTimeout(() => {
-      const end = os.cpus()
-      let idleDelta = 0
-      let totalDelta = 0
-      for (let i = 0; i < start.length; i++) {
-        const s = start[i].times
-        const e = end[i].times
-        const sTotal = s.user + s.nice + s.sys + s.idle + s.irq
-        const eTotal = e.user + e.nice + e.sys + e.idle + e.irq
-        idleDelta += e.idle - s.idle
-        totalDelta += eTotal - sTotal
-      }
-      if (totalDelta <= 0) return resolve(0)
-      const usage = Math.round(((totalDelta - idleDelta) / totalDelta) * 100)
-      resolve(Math.max(0, Math.min(100, usage)))
-    }, 350)
+      const start = os.cpus()
+      setTimeout(() => {
+        const end = os.cpus()
+        let idleDelta = 0
+        let totalDelta = 0
+        for (let i = 0; i < start.length; i++) {
+          const s = start[i].times
+          const e = end[i].times
+          const sTotal = s.user + s.nice + s.sys + s.idle + s.irq
+          const eTotal = e.user + e.nice + e.sys + e.idle + e.irq
+          idleDelta += e.idle - s.idle
+          totalDelta += eTotal - sTotal
+        }
+        if (totalDelta <= 0) return resolve(0)
+        const usage = Math.round(((totalDelta - idleDelta) / totalDelta) * 100)
+        resolve(Math.max(0, Math.min(100, usage)))
+      }, 700)
+    }, 150)
   })
 }
 
@@ -400,14 +402,16 @@ function computeHealthScore({
 }
 
 async function runSystemScan(storageReport = null) {
-  const [cpuUsagePercent, disk, startup, junk, topProcesses] = await Promise.all([
-    measureCpuPercent(),
+  // Measure CPU FIRST while idle — spawning 3 PowerShell commands simultaneously causes a false 99% spike!
+  const cpuUsagePercent = await measureCpuPercent()
+  const ram = measureRam()
+
+  const [disk, startup, junk, topProcesses] = await Promise.all([
     measureDisk(),
     measureStartupApps(),
     measureQuickReclaimableJunk(),
     getTopRunningProcesses(),
   ])
-  const ram = measureRam()
 
   const reclaimableTotalMb =
     storageReport && typeof storageReport.totalReclaimableMb === 'number'

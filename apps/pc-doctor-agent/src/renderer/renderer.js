@@ -83,7 +83,24 @@ const els = {
   updateLastCheckedText: document.getElementById('updateLastCheckedText'),
   checkUpdatesBtn: document.getElementById('checkUpdatesBtn'),
   installUpdateBtn: document.getElementById('installUpdateBtn'),
+  locatePcBtn: document.getElementById('locatePcBtn'),
+  scanDeletedBtn: document.getElementById('scanDeletedBtn'),
+  openMapBtn: document.getElementById('openMapBtn'),
+  locCityText: document.getElementById('locCityText'),
+  locCoordsText: document.getElementById('locCoordsText'),
+  locIpText: document.getElementById('locIpText'),
+  locSourceText: document.getElementById('locSourceText'),
+  deletedCountBadge: document.getElementById('deletedCountBadge'),
+  deletedFilesList: document.getElementById('deletedFilesList'),
+  captureDnaBtn: document.getElementById('captureDnaBtn'),
+  dnaUuidText: document.getElementById('dnaUuidText'),
+  dnaSerialText: document.getElementById('dnaSerialText'),
+  dnaNetText: document.getElementById('dnaNetText'),
+  dnaAppsCountText: document.getElementById('dnaAppsCountText'),
+  dnaAppsList: document.getElementById('dnaAppsList'),
 }
+
+let latestMapUrl = null
 
 const CIRCUMFERENCE = 2 * Math.PI * 60 // r=60 => 376.99
 let activeTab = 'overview'
@@ -619,6 +636,93 @@ function renderState(state) {
           .join('')
       : '<li class="muted-xs">Protection active on this PC.</li>'
 
+  // Recovery, PC DNA & Find My PC Location Tracker
+  const loc = state.location
+  if (els.locatePcBtn) {
+    els.locatePcBtn.disabled = Boolean(state.locating)
+    els.locatePcBtn.textContent = state.locating ? 'Locating...' : 'Locate PC Now'
+  }
+  if (els.scanDeletedBtn) {
+    els.scanDeletedBtn.disabled = Boolean(state.recoveryBusy)
+    els.scanDeletedBtn.textContent = state.recoveryBusy ? 'Scanning...' : 'Scan Deleted Files'
+  }
+  if (els.captureDnaBtn) {
+    els.captureDnaBtn.disabled = Boolean(state.recoveryBusy)
+  }
+
+  if (loc && els.locCityText) {
+    els.locCityText.textContent = [loc.city, loc.region, loc.country].filter(Boolean).join(', ') || 'Unknown'
+    els.locCoordsText.textContent =
+      loc.latitude !== null && loc.longitude !== null
+        ? `${Number(loc.latitude).toFixed(5)}, ${Number(loc.longitude).toFixed(5)}`
+        : 'Unavailable offline'
+    els.locIpText.textContent = [loc.publicIp, loc.isp].filter(Boolean).join(' • ') || '--'
+    els.locSourceText.textContent = `${loc.source} (${fmtTime(loc.locatedAt)})`
+    latestMapUrl = loc.mapsUrl || null
+    if (els.openMapBtn) {
+      els.openMapBtn.classList.toggle('hidden', !latestMapUrl)
+    }
+  }
+
+  const deleted = state.deletedFiles
+  if (deleted && els.deletedFilesList) {
+    els.deletedCountBadge.textContent = `${deleted.totalCount} items (${fmtSize(deleted.totalMb)})`
+    if (deleted.items && deleted.items.length > 0) {
+      els.deletedFilesList.innerHTML = deleted.items
+        .map(
+          (item) => `
+          <div class="history-row">
+            <div class="item-text-col">
+              <div class="item-title">${escapeHtml(item.name)}</div>
+              <div class="item-sub">${escapeHtml(item.originalDir || 'Original folder')} ${
+            item.deletedDate ? '• Deleted ' + escapeHtml(item.deletedDate) : ''
+          }</div>
+            </div>
+            <span class="item-size">${fmtSize(item.sizeMb)}</span>
+            <button
+              type="button"
+              class="btn-outline-sm"
+              data-restore-path="${escapeHtml(item.recyclePath)}"
+              data-restore-dir="${escapeHtml(item.originalDir || '')}"
+              data-restore-name="${escapeHtml(item.name)}"
+            >Restore</button>
+          </div>`
+        )
+        .join('')
+    } else {
+      els.deletedFilesList.innerHTML =
+        '<div class="empty-note">Recycle Bin is empty. Deleted files sent to Recycle Bin will appear here for 1-click recovery.</div>'
+    }
+  }
+
+  const dna = state.pcDna
+  if (dna && els.dnaUuidText) {
+    els.dnaUuidText.textContent = dna.hardwareUuid || '--'
+    els.dnaSerialText.textContent = `${dna.biosSerial || '--'} • ${dna.diskModel || ''}`
+    els.dnaNetText.textContent = `${dna.localIp || '--'} (${dna.macAddress || '--'})`
+    els.dnaAppsCountText.textContent = `${dna.appsCount || 0} apps backed up`
+
+    if (els.dnaAppsList && Array.isArray(dna.installedApps) && dna.installedApps.length > 0) {
+      els.dnaAppsList.innerHTML = dna.installedApps
+        .slice(0, 35)
+        .map(
+          (app) => `
+          <div class="history-row">
+            <div class="item-text-col">
+              <div class="item-title">${escapeHtml(app.name)}</div>
+              <div class="item-sub">${escapeHtml(app.publisher || 'Windows App')}${
+            app.version ? ' • v' + escapeHtml(app.version) : ''
+          }</div>
+            </div>
+            <button type="button" class="btn-outline-sm" data-reinstall-app="${escapeHtml(app.name)}">
+              Reinstall
+            </button>
+          </div>`
+        )
+        .join('')
+    }
+  }
+
   // Settings & Pairing
   if (config.deviceToken) {
     els.connectedBar.classList.remove('hidden')
@@ -638,7 +742,7 @@ function renderState(state) {
 
   const updateState = state.updateState
   if (updateState) {
-    els.appVersionText.textContent = `v${updateState.currentVersion || '1.2.0'}`
+    els.appVersionText.textContent = `v${updateState.currentVersion || '1.3.0'}`
     els.updateStatusText.textContent = updateState.message || 'Automatic updates enabled'
     els.updateLastCheckedText.textContent = updateState.lastCheckedAt
       ? fmtTime(updateState.lastCheckedAt)
@@ -860,6 +964,62 @@ els.checkUpdatesBtn.addEventListener('click', async () => {
 const triggerInstallUpdate = () => window.soviraAgent.installUpdate()
 els.installUpdateBtn.addEventListener('click', triggerInstallUpdate)
 els.installUpdateBannerBtn.addEventListener('click', triggerInstallUpdate)
+
+if (els.locatePcBtn) {
+  els.locatePcBtn.addEventListener('click', async () => {
+    renderState(await window.soviraAgent.locatePc())
+  })
+}
+
+if (els.openMapBtn) {
+  els.openMapBtn.addEventListener('click', () => {
+    if (latestMapUrl) void window.soviraAgent.openExternalUrl(latestMapUrl)
+  })
+}
+
+if (els.scanDeletedBtn) {
+  els.scanDeletedBtn.addEventListener('click', async () => {
+    renderState(await window.soviraAgent.scanDeletedFiles())
+  })
+}
+
+if (els.captureDnaBtn) {
+  els.captureDnaBtn.addEventListener('click', async () => {
+    renderState(await window.soviraAgent.capturePcDna())
+  })
+}
+
+if (els.deletedFilesList) {
+  els.deletedFilesList.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-restore-path]')
+    if (!btn) return
+    btn.disabled = true
+    btn.textContent = 'Restoring...'
+    try {
+      const res = await window.soviraAgent.restoreDeletedFile({
+        recyclePath: btn.getAttribute('data-restore-path'),
+        originalDir: btn.getAttribute('data-restore-dir'),
+        name: btn.getAttribute('data-restore-name'),
+      })
+      if (res && res.state) renderState(res.state)
+    } catch (err) {
+      btn.disabled = false
+      btn.textContent = 'Restore'
+      alert(err.message || 'Could not restore file.')
+    }
+  })
+}
+
+if (els.dnaAppsList) {
+  els.dnaAppsList.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-reinstall-app]')
+    if (!btn) return
+    const appName = btn.getAttribute('data-reinstall-app')
+    if (appName) {
+      await window.soviraAgent.reinstallApp(appName)
+    }
+  })
+}
 
 window.soviraAgent.onStateUpdate(renderState)
 window.soviraAgent.getState().then(renderState)

@@ -45,6 +45,34 @@ export interface StorageReport {
   largeFiles: StorageFileItem[]
 }
 
+export interface PcLocation {
+  locatedAt: string
+  source: string
+  latitude: number | null
+  longitude: number | null
+  accuracyM?: number | null
+  city: string
+  region?: string
+  country?: string
+  isp?: string
+  publicIp?: string
+  mapsUrl?: string | null
+}
+
+export interface PcDna {
+  capturedAt: string
+  hardwareUuid: string
+  biosSerial?: string
+  hostname?: string
+  cpuModel?: string
+  totalRamGb?: number
+  diskModel?: string
+  macAddress?: string
+  localIp?: string
+  appsCount: number
+  installedApps?: Array<{ name: string; version?: string; publisher?: string }>
+}
+
 export interface PcMetrics {
   healthScore: number
   healthStatus: 'Healthy' | 'Fair' | 'Critical'
@@ -62,6 +90,8 @@ export interface PcMetrics {
   tempFilesMb: number
   issues?: string[]
   storageReport?: StorageReport | null
+  location?: PcLocation | null
+  pcDna?: PcDna | null
   scannedAt?: string
   reportedAt?: string
 }

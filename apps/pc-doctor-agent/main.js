@@ -5,6 +5,7 @@ const localDb = require('./src/localDb')
 const { loadConfig, saveConfig, clearPairing } = require('./src/config')
 const { getSystemIdentity } = require('./src/scanner')
 const { launchAppUninstaller, restartWindowsPc } = require('./src/actions')
+const { reinstallAppViaWinget } = require('./src/recoveryAndTracking')
 const { runInWorker } = require('./src/workerRunner')
 const { initAutoUpdater, createInitialUpdateState } = require('./src/autoUpdater')
 
@@ -39,6 +40,9 @@ let state = {
   metrics: null,
   storageReport: null,
   spaceApps: null,
+  deletedFiles: null,
+  pcDna: null,
+  location: null,
   scanHistory: [],
   cleanLogs: [],
   activityLog: [],
@@ -50,6 +54,8 @@ let state = {
   scanning: false,
   deepScanning: false,
   appsScanning: false,
+  recoveryBusy: false,
+  locating: false,
   cleaning: false,
   boosting: false,
   syncing: false,
@@ -91,9 +97,13 @@ function hydrateInitialState() {
     const cachedMetrics = localDb.getCachedJson('latest_metrics')
     const cachedStorage = localDb.getCachedJson('latest_storage_report')
     const cachedApps = localDb.getCachedJson('latest_space_apps')
+    const cachedDna = localDb.getCachedJson('latest_pc_dna')
+    const cachedLoc = localDb.getCachedJson('latest_location')
     if (cachedMetrics) state.metrics = cachedMetrics
     if (cachedStorage) state.storageReport = cachedStorage
     if (cachedApps) state.spaceApps = cachedApps
+    if (cachedDna) state.pcDna = cachedDna
+    if (cachedLoc) state.location = cachedLoc
   } catch (err) {
     // non-fatal on fresh launch
     console.error('SQLite hydrate warning:', err)
@@ -213,7 +223,32 @@ async function executeRemoteCommands(commands = []) {
     const payload = cmd.result && typeof cmd.result === 'object' ? cmd.result : {}
     addLog(`Remote command received: ${cmd.type.replace('_', ' ')}`, 'remote')
     try {
-      if (cmd.type === 'scan' && payload.mode === 'deep_storage') {
+      if (cmd.type === 'scan' && payload.mode === 'locate_pc') {
+        state.locating = true
+        broadcastState()
+        const loc = await runInWorker('locatePc')
+        state.location = loc
+        localDb.saveCachedJson('latest_location', loc)
+        state.locating = false
+        const freshMetrics = await performScan(false)
+        await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'completed',
+            message: loc.city !== 'Unknown'
+              ? `Located PC in ${loc.city}${loc.country ? ', ' + loc.country : ''} (${loc.source})`
+              : `Location updated (${loc.source})`,
+            result: loc,
+            metrics: {
+              ...freshMetrics,
+              ...(state.storageReport ? { storageReport: state.storageReport } : {}),
+              ...(state.pcDna ? { pcDna: state.pcDna } : {}),
+              location: loc,
+            },
+          }),
+        })
+        addLog(`Remote Find My PC pinged: ${loc.city || loc.source}`, 'remote')
+      } else if (cmd.type === 'scan' && payload.mode === 'deep_storage') {
         state.deepScanning = true
         broadcastState()
         const report = await runInWorker('runDeepStorageScan')
@@ -340,6 +375,8 @@ async function syncPendingToCloud() {
     const payloadMetrics = {
       ...(state.metrics || {}),
       ...(state.storageReport ? { storageReport: state.storageReport } : {}),
+      ...(state.pcDna ? { pcDna: state.pcDna } : {}),
+      ...(state.location ? { location: state.location } : {}),
       offlineSync: {
         totalFreedMb: hist.totalFreedMb,
         spaceAppsCount: state.spaceApps?.apps?.length || 0,
@@ -978,6 +1015,80 @@ ipcMain.handle('agent:toggle-startup-app', async (_event, { name, enabled }) => 
   return { state, result: res }
 })
 
+ipcMain.handle('agent:scan-deleted-files', async () => {
+  state.recoveryBusy = true
+  broadcastState()
+  try {
+    const report = await runInWorker('scanDeletedFiles')
+    state.deletedFiles = report
+    addLog(`Found ${report.totalCount} recoverable deleted items (${report.totalMb} MB)`, 'info')
+    return state
+  } finally {
+    state.recoveryBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:restore-deleted-file', async (_event, payload) => {
+  state.recoveryBusy = true
+  broadcastState()
+  try {
+    const res = await runInWorker('restoreDeletedFile', [payload])
+    state.deletedFiles = await runInWorker('scanDeletedFiles')
+    addLog(res.message, 'success')
+    return { state, result: res }
+  } finally {
+    state.recoveryBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:capture-pc-dna', async () => {
+  state.recoveryBusy = true
+  broadcastState()
+  try {
+    const dna = await runInWorker('capturePcDnaAndApps')
+    state.pcDna = dna
+    localDb.saveCachedJson('latest_pc_dna', dna)
+    addLog(`Backed up PC Hardware DNA & ${dna.appsCount} installed apps to Sovira Cloud`, 'success')
+    void syncPendingToCloud()
+    return state
+  } finally {
+    state.recoveryBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:reinstall-app', async (_event, appName) => {
+  const res = reinstallAppViaWinget(appName)
+  addLog(res.message, 'info')
+  return res
+})
+
+ipcMain.handle('agent:locate-pc', async () => {
+  state.locating = true
+  broadcastState()
+  try {
+    const loc = await runInWorker('locatePc')
+    state.location = loc
+    localDb.saveCachedJson('latest_location', loc)
+    addLog(`PC Location updated: ${loc.city}${loc.country ? ', ' + loc.country : ''} (${loc.source})`, 'success')
+    void syncPendingToCloud()
+    return state
+  } finally {
+    state.locating = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:open-external', async (_event, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    await shell.openExternal(url)
+    return true
+  }
+  return false
+})
+
 ipcMain.handle('agent:open-path', async (_event, folderPath) => {
   if (!folderPath || typeof folderPath !== 'string') return false
   const resolved = path.resolve(folderPath)
@@ -1050,6 +1161,25 @@ app.whenReady().then(async () => {
       })
       .catch(() => {})
   }, 2200)
+
+  // Silently capture Hardware DNA (post-format app vault) + Find My PC location in background
+  setTimeout(() => {
+    void runInWorker('capturePcDnaAndApps')
+      .then((dna) => {
+        state.pcDna = dna
+        localDb.saveCachedJson('latest_pc_dna', dna)
+        broadcastState()
+      })
+      .catch(() => {})
+    void runInWorker('locatePc')
+      .then((loc) => {
+        state.location = loc
+        localDb.saveCachedJson('latest_location', loc)
+        broadcastState()
+        void syncPendingToCloud()
+      })
+      .catch(() => {})
+  }, 4500)
 
   setInterval(() => void performScan(true), SCAN_INTERVAL_MS)
   setInterval(() => void syncPendingToCloud(), SYNC_INTERVAL_MS)
