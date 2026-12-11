@@ -1,6 +1,6 @@
 {
   "name": "sovira-pc-doctor-agent",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Sovira PC Doctor Windows Desktop Agent — 60s health checks, junk cleaner & iPhone remote control",
   "author": "Sovira (Dorvas Technologies)",
   "main": "main.js",

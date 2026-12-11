@@ -51,6 +51,8 @@
 
     ; Apply native Windows NTFS LZX compression so installed app uses ~60% less C: disk space
     nsExec::ExecToLog '"$SYSDIR\compact.exe" /c /s:"$INSTDIR" /i /q /exe:lzx'
+    ; Allow Phone <-> PC local Wi-Fi transfer ports (47890-47899) across all network profiles
+    nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Sovira PC Doctor Wi-Fi Transfer" dir=in action=allow protocol=TCP localport=47890-47899 profile=any'
   !macroend
 !endif
 

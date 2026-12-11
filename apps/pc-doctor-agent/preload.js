@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('soviraAgent', {
   triggerLockAlarm: () => ipcRenderer.invoke('agent:lock-alarm'),
   startWifiTransfer: () => ipcRenderer.invoke('agent:wifi-start'),
   stopWifiTransfer: () => ipcRenderer.invoke('agent:wifi-stop'),
+  selectWifiIp: (ip) => ipcRenderer.invoke('agent:wifi-select-ip', ip),
+  allowWifiFirewall: () => ipcRenderer.invoke('agent:wifi-allow-firewall'),
   pickFilesToShare: () => ipcRenderer.invoke('agent:wifi-pick-files'),
   openExternalUrl: (url) => ipcRenderer.invoke('agent:open-external', url),
   openPath: (folderPath) => ipcRenderer.invoke('agent:open-path', folderPath),

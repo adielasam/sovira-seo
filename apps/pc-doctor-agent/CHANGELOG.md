@@ -1,5 +1,10 @@
 # Sovira PC Doctor — Changelog
 
+## v1.4.2 (2026-12-11) — Bulletproof Local Wi-Fi Phone ↔ PC Pairing
+- Fixed mobile pairing UI CSS visibility bug (`!important` on `.hidden`) and added real `POST /api/pair` handshake that immediately displays **Connected Phones** live inside the Windows app.
+- Added **Wi-Fi / PC Mobile Hotspot Network Switcher** (automatically excludes VPN adapters like Wintun and lets you switch cleanly between Router Wi-Fi and Windows Mobile Hotspot `192.168.137.1` in 1 click).
+- Switched to stable ports (`47890–47895`), added automatic Windows Firewall rule on install + a 1-click **Allow Firewall** button inside the app, and auto-refreshing PC → Phone file list every 3 seconds.
+
 ## v1.4.1 (2026-12-11) — Free Launch Edition + 100% Offline Local Wi-Fi Transfer
 - **100% Free Launch Mode:** All 12 tools unlocked free right now with automatic background updates (future Pro licensing can be toggled anytime from the server via `PC_DOCTOR_REQUIRE_LICENSE=true`).
 - **100% Offline Local QR Code & Wi-Fi Transfer:** QR code now generates completely locally offline (`qrcode` data URL) with zero internet dependency — works over any local Wi-Fi router or phone hotspot with zero mobile data used.

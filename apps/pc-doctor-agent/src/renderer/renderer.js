@@ -134,6 +134,10 @@ const els = {
   wifiQrImg: document.getElementById('wifiQrImg'),
   wifiUrlText: document.getElementById('wifiUrlText'),
   wifiPinText: document.getElementById('wifiPinText'),
+  wifiAdapterRow: document.getElementById('wifiAdapterRow'),
+  wifiAdapterSelect: document.getElementById('wifiAdapterSelect'),
+  wifiConnectedBox: document.getElementById('wifiConnectedBox'),
+  allowFirewallBtn: document.getElementById('allowFirewallBtn'),
   pickShareFilesBtn: document.getElementById('pickShareFilesBtn'),
   openReceivedDirBtn: document.getElementById('openReceivedDirBtn'),
   wifiSharedList: document.getElementById('wifiSharedList'),
@@ -922,6 +926,30 @@ function renderState(state) {
       } else {
         els.wifiQrImg.classList.add('hidden')
       }
+      if (els.wifiAdapterSelect && Array.isArray(wt.interfaces) && wt.interfaces.length > 0) {
+        els.wifiAdapterRow.classList.toggle('hidden', wt.interfaces.length < 2)
+        const currentOpts = Array.from(els.wifiAdapterSelect.options).map((o) => o.value).join(',')
+        const nextOpts = wt.interfaces.map((i) => i.address).join(',')
+        if (currentOpts !== nextOpts) {
+          els.wifiAdapterSelect.innerHTML = wt.interfaces
+            .map((i) => `<option value="${escapeHtml(i.address)}">${escapeHtml(i.label)}</option>`)
+            .join('')
+        }
+        els.wifiAdapterSelect.value = wt.ip || wt.interfaces[0].address
+      }
+      if (els.wifiConnectedBox) {
+        const devs = wt.connectedDevices || []
+        els.wifiConnectedBox.innerHTML = devs.length
+          ? devs
+              .map(
+                (d) =>
+                  `<span class="pill pill-online" style="margin-top:6px;display:inline-block;">● Connected: ${escapeHtml(
+                    d.name
+                  )} (${escapeHtml(d.ip)})</span>`
+              )
+              .join(' ')
+          : '<span class="muted-xs" style="margin-top:6px;display:inline-block;">Waiting for phone to connect...</span>'
+      }
     }
     els.wifiSharedList.innerHTML =
       wt.sharedFiles && wt.sharedFiles.length
@@ -1399,6 +1427,17 @@ if (els.stopWifiBtn) {
 }
 if (els.pickShareFilesBtn) {
   els.pickShareFilesBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.pickFilesToShare()))
+}
+if (els.wifiAdapterSelect) {
+  els.wifiAdapterSelect.addEventListener('change', () =>
+    runGuarded(() => window.soviraAgent.selectWifiIp(els.wifiAdapterSelect.value))
+  )
+}
+if (els.allowFirewallBtn) {
+  els.allowFirewallBtn.addEventListener('click', async () => {
+    const res = await window.soviraAgent.allowWifiFirewall()
+    alert(res.message || 'Firewall updated.')
+  })
 }
 if (els.openReceivedDirBtn) {
   els.openReceivedDirBtn.addEventListener('click', () => {

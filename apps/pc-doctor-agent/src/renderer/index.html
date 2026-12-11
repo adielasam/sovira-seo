@@ -559,12 +559,23 @@
                 <img id="wifiQrImg" alt="Wi-Fi Transfer QR" class="wifi-qr" />
               </div>
               <div class="wifi-meta-col">
-                <div><span class="muted-xs">Open on iPhone / Android Safari or Chrome</span><strong id="wifiUrlText" class="mono-url">--</strong></div>
+                <div id="wifiAdapterRow" class="hidden" style="margin-bottom: 8px;">
+                  <label class="muted-xs" for="wifiAdapterSelect">Select Wi-Fi / Hotspot Network</label>
+                  <select id="wifiAdapterSelect" class="select-input" style="width:100%;margin-top:4px;"></select>
+                </div>
+                <div><span class="muted-xs">Scan QR or paste this link in Phone Chrome / Safari</span><strong id="wifiUrlText" class="mono-url">--</strong></div>
                 <div style="margin-top: 8px;"><span class="muted-xs">6-Digit Pairing PIN</span><strong id="wifiPinText" class="pin-big">------</strong></div>
+                <div id="wifiConnectedBox" class="connected-devices-row">
+                  <span class="muted-xs">Waiting for phone to connect...</span>
+                </div>
                 <div class="head-actions" style="margin-top: 12px;">
                   <button id="pickShareFilesBtn" type="button" class="btn btn-emerald">Share PC Files to Phone</button>
                   <button id="openReceivedDirBtn" type="button" class="btn-outline-sm">Open Received Folder</button>
+                  <button id="allowFirewallBtn" type="button" class="btn-outline-sm">Allow Firewall</button>
                 </div>
+                <p class="muted-xs" style="margin-top: 8px;">
+                  Tip: If your router blocks phone-to-PC (AP isolation) or a VPN is active, turn on <strong>Windows Mobile Hotspot</strong> on this PC, connect your phone to it, and pick <strong>PC Mobile Hotspot (192.168.137.1)</strong> above — 100% offline!
+                </p>
               </div>
             </div>
           </div>

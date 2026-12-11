@@ -22,6 +22,8 @@ const {
 const {
   startWifiTransferServer,
   stopWifiTransferServer,
+  selectWifiInterface,
+  allowWifiInWindowsFirewall,
   addSharedPcFiles,
   getWifiTransferState,
 } = require('./src/wifiTransfer')
@@ -1383,6 +1385,21 @@ ipcMain.handle('agent:wifi-stop', () => {
   void syncPendingToCloud()
   broadcastState()
   return state
+})
+
+ipcMain.handle('agent:wifi-select-ip', async (_event, ipAddress) => {
+  state.wifiTransfer = await selectWifiInterface(ipAddress, (next) => {
+    state.wifiTransfer = next
+    broadcastState()
+  })
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:wifi-allow-firewall', async () => {
+  const res = await allowWifiInWindowsFirewall()
+  addLog(res.message, res.ok ? 'success' : 'warn')
+  return res
 })
 
 ipcMain.handle('agent:wifi-pick-files', async () => {
