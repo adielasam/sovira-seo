@@ -138,7 +138,13 @@ const els = {
   wifiAdapterSelect: document.getElementById('wifiAdapterSelect'),
   wifiConnectedBox: document.getElementById('wifiConnectedBox'),
   allowFirewallBtn: document.getElementById('allowFirewallBtn'),
-  openUsbPhoneBtn: document.getElementById('openUsbPhoneBtn'),
+  phoneBridgeControls: document.getElementById('phoneBridgeControls'),
+  phoneFolderTabs: document.getElementById('phoneFolderTabs'),
+  phoneUpBtn: document.getElementById('phoneUpBtn'),
+  phoneBreadcrumb: document.getElementById('phoneBreadcrumb'),
+  phoneRefreshBtn: document.getElementById('phoneRefreshBtn'),
+  phoneUploadHereBtn: document.getElementById('phoneUploadHereBtn'),
+  phoneSearchBtn: document.getElementById('phoneSearchBtn'),
   phoneExplorerSub: document.getElementById('phoneExplorerSub'),
   phoneExplorerCount: document.getElementById('phoneExplorerCount'),
   phoneExplorerSearch: document.getElementById('phoneExplorerSearch'),
@@ -168,6 +174,14 @@ const els = {
 }
 
 let latestMapUrl = null
+let latestPhoneBridgeKey = null
+let currentPhonePath = ''
+let currentPhoneTab = 'All Storage'
+let currentPhoneShortcuts = {}
+let phoneBridgeLoading = false
+let phoneBridgeItems = []
+let phoneBridgeSearchMode = false
+let phoneBridgeError = null
 let latestWifiSaveDir = null
 
 const CIRCUMFERENCE = 2 * Math.PI * 60 // r=60 => 376.99
@@ -975,52 +989,76 @@ function renderState(state) {
             .join('')
         : '<div class="empty-note">Files sent from your phone save automatically to Downloads\\Sovira-Transfer.</div>'
 
-    // Connected Phone File Explorer (Browse & Pull from Phone to PC)
-    const pl = wt.phoneLibrary
-    if (pl && els.phoneExplorerList) {
-      const allPhoneFiles = pl.files || []
-      const q = (els.phoneExplorerSearch?.value || '').trim().toLowerCase()
-      const visibleFiles = q
-        ? allPhoneFiles.filter(
-            (f) =>
-              f.name.toLowerCase().includes(q) ||
-              (f.relativePath || '').toLowerCase().includes(q)
-          )
-        : allPhoneFiles
-      els.phoneExplorerCount.textContent = `${allPhoneFiles.length} files`
-      els.phoneExplorerSearch.classList.toggle('hidden', allPhoneFiles.length === 0)
-      if (allPhoneFiles.length > 0) {
-        els.phoneExplorerSub.textContent = `Browsing "${pl.folderLabel || 'Phone Folder'}" on ${
-          pl.deviceName || 'Connected Phone'
-        } — click Pull to PC on any file.`
-        els.phoneExplorerList.innerHTML = visibleFiles
-          .slice(0, 80)
-          .map(
-            (f) => `
-            <div class="history-row">
-              <div class="item-text-col">
-                <div class="item-title">${escapeHtml(f.name)}</div>
-                <div class="item-sub">${escapeHtml(f.relativePath || f.name)}</div>
-              </div>
-              <span class="item-size">${fmtSize(f.sizeMb)}</span>
-              <button
-                type="button"
-                class="btn-outline-sm"
-                data-pull-phone-file="${escapeHtml(f.id)}"
-                ${f.status === 'pulling' ? 'disabled' : ''}
-              >${
-                f.status === 'saved_to_pc'
-                  ? 'Saved ✓'
-                  : f.status === 'pulling'
-                  ? 'Pulling...'
-                  : 'Pull to PC'
-              }</button>
-            </div>`
-          )
-          .join('')
+    // Connected Phone File Explorer — Full Native Bridge (Sovira Phone Link) OR Browser Fallback
+    const pb = wt.phoneBridge
+    if (pb && pb.connected && els.phoneExplorerList) {
+      currentPhoneShortcuts = pb.shortcuts || {}
+      els.phoneBridgeControls.classList.remove('hidden')
+      const freeTxt =
+        pb.freeGb !== null && pb.totalGb !== null ? ` • ${pb.freeGb} GB free of ${pb.totalGb} GB` : ''
+      els.phoneExplorerSub.textContent = `● Connected to ${pb.deviceName || 'Android Phone'} (Android ${
+        pb.androidVersion || ''
+      })${freeTxt} — Full Wi-Fi File Manager Active`
+      els.phoneExplorerCount.className = 'pill pill-online'
+
+      const bridgeKey = `${pb.ip}:${pb.port}:${pb.connectedAt || ''}`
+      if (latestPhoneBridgeKey !== bridgeKey) {
+        latestPhoneBridgeKey = bridgeKey
+        currentPhonePath = ''
+        currentPhoneTab = 'All Storage'
+        phoneBridgeSearchMode = false
+        void loadPhoneBridgeFolder('')
       } else {
-        els.phoneExplorerList.innerHTML =
-          '<div class="empty-note">Waiting for phone to share a folder (on your phone browser, tap "Mount Phone Folder" or "Expose Selected Files").</div>'
+        renderPhoneBridgeItems()
+      }
+    } else {
+      latestPhoneBridgeKey = null
+      if (els.phoneBridgeControls) els.phoneBridgeControls.classList.add('hidden')
+      const pl = wt.phoneLibrary
+      if (pl && els.phoneExplorerList) {
+        const allPhoneFiles = pl.files || []
+        els.phoneExplorerCount.className = `pill ${allPhoneFiles.length ? 'pill-online' : 'pill-neutral'}`
+        els.phoneExplorerCount.textContent = allPhoneFiles.length ? `${allPhoneFiles.length} files` : 'Waiting'
+        if (allPhoneFiles.length > 0) {
+          els.phoneExplorerSub.textContent = `Showing ${allPhoneFiles.length} selected file(s) from ${
+            pl.deviceName || 'Connected Phone'
+          }. For ALL folders automatically, install Sovira Phone Link from the phone page.`
+          els.phoneExplorerList.innerHTML = allPhoneFiles
+            .slice(0, 80)
+            .map(
+              (f) => `
+              <div class="history-row">
+                <div class="item-text-col">
+                  <div class="item-title">${escapeHtml(f.name)}</div>
+                  <div class="item-sub">${escapeHtml(f.relativePath || f.name)}</div>
+                </div>
+                <span class="item-size">${fmtSize(f.sizeMb)}</span>
+                <button
+                  type="button"
+                  class="btn-outline-sm"
+                  data-pull-phone-file="${escapeHtml(f.id)}"
+                  ${f.status === 'pulling' ? 'disabled' : ''}
+                >${
+                  f.status === 'saved_to_pc'
+                    ? 'Saved ✓'
+                    : f.status === 'pulling'
+                    ? 'Pulling...'
+                    : 'Pull to PC'
+                }</button>
+              </div>`
+            )
+            .join('')
+        } else {
+          els.phoneExplorerSub.textContent =
+            'View ALL files on your phone (Downloads, Camera, Documents, Pictures, WhatsApp & Internal Storage) right here on Windows — no USB needed.'
+          els.phoneExplorerList.innerHTML = `
+            <div class="empty-note">
+              <strong>How to view ALL your phone files right here on PC (No USB):</strong><br/>
+              1. Scan the QR code above on your Android phone and tap <strong>Download Sovira Phone Link (Offline)</strong>.<br/>
+              2. Open <strong>Sovira Phone Link</strong> → tap <strong>Allow All Files Access</strong> → enter the 6-digit PIN.<br/>
+              3. Every folder on your phone (Downloads, Camera, Documents, Pictures, WhatsApp &amp; Internal Storage) will open here automatically!
+            </div>`
+        }
       }
     }
   }
@@ -1495,20 +1533,207 @@ if (els.allowFirewallBtn) {
     alert(res.message || 'Firewall updated.')
   })
 }
-if (els.openUsbPhoneBtn) {
-  els.openUsbPhoneBtn.addEventListener('click', () => window.soviraAgent.openThisPc())
+function renderPhoneBridgeItems() {
+  if (!els.phoneExplorerList) return
+  if (els.phoneBreadcrumb) {
+    els.phoneBreadcrumb.textContent = phoneBridgeSearchMode
+      ? `Search results for "${els.phoneExplorerSearch?.value || ''}"`
+      : `Internal Storage / ${currentPhonePath || ''}`
+  }
+  if (els.phoneUpBtn) {
+    els.phoneUpBtn.disabled = !currentPhonePath && !phoneBridgeSearchMode
+  }
+  if (els.phoneFolderTabs) {
+    els.phoneFolderTabs.querySelectorAll('button[data-phone-tab]').forEach((b) => {
+      b.classList.toggle('active', !phoneBridgeSearchMode && b.getAttribute('data-phone-tab') === currentPhoneTab)
+    })
+  }
+  if (phoneBridgeLoading) {
+    els.phoneExplorerCount.textContent = 'Loading...'
+    els.phoneExplorerList.innerHTML = '<div class="empty-note">Loading phone folder over Wi-Fi...</div>'
+    return
+  }
+  if (phoneBridgeError) {
+    els.phoneExplorerCount.textContent = 'Offline'
+    els.phoneExplorerList.innerHTML = `<div class="empty-note" style="color:#be123c;">${escapeHtml(phoneBridgeError)}</div>`
+    return
+  }
+  els.phoneExplorerCount.textContent = `${phoneBridgeItems.length} items`
+  if (!phoneBridgeItems.length) {
+    els.phoneExplorerList.innerHTML = '<div class="empty-note">This phone folder is empty.</div>'
+    return
+  }
+  els.phoneExplorerList.innerHTML = phoneBridgeItems
+    .slice(0, 250)
+    .map((item) => {
+      if (item.isDir) {
+        return `
+          <div class="history-row">
+            <div class="item-text-col">
+              <button type="button" class="folder-link-btn" data-phone-open-dir="${escapeHtml(item.relativePath)}">
+                📁 ${escapeHtml(item.name)}
+              </button>
+              <div class="item-sub">${item.childCount !== undefined ? `${item.childCount} item(s)` : 'Folder'} • ${escapeHtml(item.relativePath)}</div>
+            </div>
+            <button type="button" class="btn-outline-sm" data-phone-open-dir="${escapeHtml(item.relativePath)}">Open</button>
+          </div>`
+      }
+      const ext = (item.name || '').split('.').pop().toLowerCase()
+      const icon = /^(jpg|jpeg|png|gif|webp|heic)$/.test(ext)
+        ? '🖼️'
+        : /^(mp4|mkv|mov|avi|3gp)$/.test(ext)
+        ? '🎬'
+        : /^(mp3|wav|m4a|aac|ogg)$/.test(ext)
+        ? '🎵'
+        : /^(pdf|doc|docx|xls|xlsx|ppt|pptx|txt)$/.test(ext)
+        ? '📄'
+        : '📦'
+      return `
+        <div class="history-row">
+          <div class="item-text-col">
+            <div class="item-title">${icon} ${escapeHtml(item.name)}</div>
+            <div class="item-sub">${escapeHtml(item.relativePath)}${
+        item.modifiedAt ? ` • ${fmtTime(new Date(item.modifiedAt).toISOString())}` : ''
+      }</div>
+          </div>
+          <span class="item-size">${fmtSize(item.sizeMb)}</span>
+          <button
+            type="button"
+            class="btn-outline-sm"
+            data-phone-bridge-dl="${escapeHtml(item.relativePath)}"
+            data-phone-bridge-name="${escapeHtml(item.name)}"
+          >Save to PC</button>
+        </div>`
+    })
+    .join('')
 }
-if (els.phoneExplorerList) {
-  els.phoneExplorerList.addEventListener('click', (event) => {
-    const btn = event.target.closest('button[data-pull-phone-file]')
+
+async function loadPhoneBridgeFolder(relPath) {
+  phoneBridgeLoading = true
+  phoneBridgeError = null
+  phoneBridgeSearchMode = false
+  currentPhonePath = relPath || ''
+  renderPhoneBridgeItems()
+  try {
+    const res = await window.soviraAgent.browsePhoneBridge(currentPhonePath)
+    phoneBridgeItems = res.items || []
+    currentPhonePath = res.path || ''
+  } catch (err) {
+    phoneBridgeError = err?.message || 'Could not load phone folder. Keep Sovira Phone Link open on your phone.'
+    phoneBridgeItems = []
+  } finally {
+    phoneBridgeLoading = false
+    renderPhoneBridgeItems()
+  }
+}
+
+async function runPhoneBridgeSearch() {
+  const q = (els.phoneExplorerSearch?.value || '').trim()
+  if (!q) {
+    await loadPhoneBridgeFolder(currentPhonePath)
+    return
+  }
+  phoneBridgeLoading = true
+  phoneBridgeError = null
+  phoneBridgeSearchMode = true
+  renderPhoneBridgeItems()
+  try {
+    const res = await window.soviraAgent.searchPhoneBridge({ query: q, path: '' })
+    phoneBridgeItems = res.items || []
+  } catch (err) {
+    phoneBridgeError = err?.message || 'Phone search failed.'
+    phoneBridgeItems = []
+  } finally {
+    phoneBridgeLoading = false
+    renderPhoneBridgeItems()
+  }
+}
+
+if (els.phoneFolderTabs) {
+  els.phoneFolderTabs.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-phone-tab]')
     if (!btn) return
-    const fileId = btn.getAttribute('data-pull-phone-file')
-    if (fileId) void runGuarded(() => window.soviraAgent.pullFileFromPhone(fileId))
+    const tab = btn.getAttribute('data-phone-tab')
+    currentPhoneTab = tab
+    const targetPath = currentPhoneShortcuts[tab] !== undefined ? currentPhoneShortcuts[tab] : tab === 'All Storage' ? '' : tab
+    void loadPhoneBridgeFolder(targetPath)
   })
 }
+if (els.phoneUpBtn) {
+  els.phoneUpBtn.addEventListener('click', () => {
+    if (phoneBridgeSearchMode) {
+      if (els.phoneExplorerSearch) els.phoneExplorerSearch.value = ''
+      void loadPhoneBridgeFolder(currentPhonePath)
+      return
+    }
+    const parts = currentPhonePath.split('/').filter(Boolean)
+    parts.pop()
+    currentPhoneTab = parts.length === 0 ? 'All Storage' : ''
+    void loadPhoneBridgeFolder(parts.join('/'))
+  })
+}
+if (els.phoneRefreshBtn) {
+  els.phoneRefreshBtn.addEventListener('click', () => void loadPhoneBridgeFolder(currentPhonePath))
+}
+if (els.phoneSearchBtn) {
+  els.phoneSearchBtn.addEventListener('click', () => void runPhoneBridgeSearch())
+}
 if (els.phoneExplorerSearch) {
-  els.phoneExplorerSearch.addEventListener('input', () => {
-    window.soviraAgent.getState().then(renderState)
+  els.phoneExplorerSearch.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void runPhoneBridgeSearch()
+    }
+  })
+}
+if (els.phoneUploadHereBtn) {
+  els.phoneUploadHereBtn.addEventListener('click', async () => {
+    const targetDir = currentPhonePath || 'Download'
+    els.phoneUploadHereBtn.disabled = true
+    els.phoneUploadHereBtn.textContent = 'Uploading...'
+    try {
+      const res = await window.soviraAgent.uploadToPhoneBridge(targetDir)
+      if (res && res.ok) {
+        await loadPhoneBridgeFolder(targetDir)
+      }
+    } catch (err) {
+      alert(err?.message || 'Upload to phone failed.')
+    } finally {
+      els.phoneUploadHereBtn.disabled = false
+      els.phoneUploadHereBtn.textContent = 'Upload PC File Here'
+    }
+  })
+}
+if (els.phoneExplorerList) {
+  els.phoneExplorerList.addEventListener('click', async (event) => {
+    const openBtn = event.target.closest('[data-phone-open-dir]')
+    if (openBtn) {
+      const dirPath = openBtn.getAttribute('data-phone-open-dir')
+      currentPhoneTab = ''
+      void loadPhoneBridgeFolder(dirPath)
+      return
+    }
+    const dlBtn = event.target.closest('button[data-phone-bridge-dl]')
+    if (dlBtn) {
+      const relPath = dlBtn.getAttribute('data-phone-bridge-dl')
+      const fileName = dlBtn.getAttribute('data-phone-bridge-name')
+      dlBtn.disabled = true
+      dlBtn.textContent = 'Saving...'
+      try {
+        await window.soviraAgent.downloadFromPhoneBridge({ relativePath: relPath, name: fileName })
+        dlBtn.textContent = 'Saved ✓'
+      } catch (err) {
+        dlBtn.disabled = false
+        dlBtn.textContent = 'Save to PC'
+        alert(err?.message || 'Failed to save file from phone.')
+      }
+      return
+    }
+    const pullBtn = event.target.closest('button[data-pull-phone-file]')
+    if (pullBtn) {
+      const fileId = pullBtn.getAttribute('data-pull-phone-file')
+      if (fileId) void runGuarded(() => window.soviraAgent.pullFileFromPhone(fileId))
+    }
   })
 }
 if (els.openReceivedDirBtn) {

@@ -571,34 +571,63 @@
                 <div class="head-actions" style="margin-top: 12px;">
                   <button id="pickShareFilesBtn" type="button" class="btn btn-emerald">Share PC Files to Phone</button>
                   <button id="openReceivedDirBtn" type="button" class="btn-outline-sm">Open Received Folder</button>
-                  <button id="openUsbPhoneBtn" type="button" class="btn-outline-sm">USB Phone Explorer</button>
                   <button id="allowFirewallBtn" type="button" class="btn-outline-sm">Allow Firewall</button>
                 </div>
                 <p class="muted-xs" style="margin-top: 8px;">
-                  Tip: On your phone page, tap <strong>Mount Phone Folder</strong> to browse your phone’s files right below on Windows — or browse PC Downloads/Desktop directly from your phone!
+                  Tip: Scan the QR code on your phone to download <strong>Sovira Phone Link</strong> (~50 KB, offline) — once connected, every folder on your phone appears right below on your PC!
                 </p>
               </div>
             </div>
           </div>
 
-          <!-- CONNECTED PHONE FILE EXPLORER (BROWSE PHONE FILES FROM PC!) -->
+          <!-- CONNECTED PHONE FILE EXPLORER (BROWSE ALL PHONE FOLDERS DIRECTLY FROM PC OVER WI-FI!) -->
           <div class="card">
             <div class="row-between">
               <div>
-                <span class="section-title">Connected Phone File Manager (Browse Phone From PC)</span>
-                <p id="phoneExplorerSub" class="muted-xs">Tap "Mount Phone Folder" on your connected phone to see and pull any phone file directly from Windows.</p>
+                <span class="section-title">Browse Phone Folders (Direct Wi-Fi File Manager)</span>
+                <p id="phoneExplorerSub" class="muted-xs">View ALL files on your phone (Downloads, Camera, Documents, Pictures, WhatsApp &amp; Internal Storage) right here on Windows — no USB needed.</p>
               </div>
-              <span id="phoneExplorerCount" class="pill pill-neutral">0 files</span>
+              <span id="phoneExplorerCount" class="pill pill-neutral">Waiting</span>
             </div>
-            <input
-              id="phoneExplorerSearch"
-              type="text"
-              placeholder="Filter phone files by name or folder..."
-              class="text-input hidden"
-              style="margin-top: 8px;"
-            />
-            <div id="phoneExplorerList" class="check-list" style="margin-top: 8px;">
-              <div class="empty-note">Waiting for phone to share a folder (on your phone browser, tap "Mount Phone Folder" or "Expose Selected Files").</div>
+
+            <div id="phoneBridgeControls" class="hidden">
+              <div id="phoneFolderTabs" class="phone-folder-tabs">
+                <button type="button" class="phone-tab-btn active" data-phone-tab="All Storage">All Storage</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="Downloads">Downloads</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="Camera">Camera</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="Pictures">Pictures</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="Documents">Documents</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="WhatsApp">WhatsApp</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="Videos">Videos</button>
+                <button type="button" class="phone-tab-btn" data-phone-tab="Music">Music</button>
+              </div>
+
+              <div class="phone-path-bar">
+                <button id="phoneUpBtn" type="button" class="btn-outline-sm">← Up</button>
+                <span id="phoneBreadcrumb" class="phone-breadcrumb">Internal Storage /</span>
+                <button id="phoneRefreshBtn" type="button" class="btn-outline-sm">Refresh</button>
+                <button id="phoneUploadHereBtn" type="button" class="btn btn-emerald" style="padding:6px 11px;font-size:12px;">Upload PC File Here</button>
+              </div>
+
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <input
+                  id="phoneExplorerSearch"
+                  type="text"
+                  placeholder="Search ALL files on your phone (press Enter)..."
+                  class="text-input"
+                  style="flex:1;"
+                />
+                <button id="phoneSearchBtn" type="button" class="btn-outline-sm">Search Phone</button>
+              </div>
+            </div>
+
+            <div id="phoneExplorerList" class="check-list" style="margin-top: 10px;">
+              <div class="empty-note">
+                <strong>How to view ALL your phone files right here on PC (No USB):</strong><br/>
+                1. Scan the QR code above on your Android phone and tap <strong>Download Sovira Phone Link (Offline)</strong>.<br/>
+                2. Open <strong>Sovira Phone Link</strong> → tap <strong>Allow All Files Access</strong> → enter the 6-digit PIN.<br/>
+                3. Every folder on your phone (Downloads, Camera, Documents, Pictures, WhatsApp &amp; Internal Storage) will open here automatically!
+              </div>
             </div>
           </div>
 

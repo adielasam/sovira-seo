@@ -1,4 +1,5 @@
 const http = require('http')
+const dgram = require('dgram')
 const os = require('os')
 const fs = require('fs')
 const path = require('path')
@@ -7,10 +8,14 @@ const { execFile } = require('child_process')
 const QRCode = require('qrcode')
 
 const PREFERRED_PORTS = [47890, 47891, 47892, 47893, 47894, 47895]
+const DISCOVERY_UDP_PORT = 47899
+const PHONE_APK_FALLBACK_URL = 'https://www.sovira.com.ng/api/pc-doctor/phone-apk'
 const VIRTUAL_ADAPTER_REGEX =
   /wintun|wireguard|tailscale|zerotier|vethernet|vmware|virtualbox|vbox|wsl|docker|loopback|nordlynx|openvpn|tap-windows/i
 
 let server = null
+let discoveryTimer = null
+let discoverySocket = null
 let activeState = {
   running: false,
   ip: null,
@@ -23,7 +28,20 @@ let activeState = {
   saveDir: path.join(os.homedir(), 'Downloads', 'Sovira-Transfer'),
   sharedFiles: [],
   receivedFiles: [],
-  // Live Phone File Explorer state (populated when phone mounts folder/files)
+  // Live Full Phone Storage Bridge (populated when Sovira Phone Link connects over Wi-Fi)
+  phoneBridge: {
+    connected: false,
+    deviceName: null,
+    androidVersion: null,
+    ip: null,
+    port: null,
+    freeGb: null,
+    totalGb: null,
+    shortcuts: {},
+    connectedAt: null,
+    lastSeenAt: null,
+  },
+  // Browser-mode shared phone files fallback (for iPhone or browser-only sessions)
   phoneLibrary: {
     deviceName: null,
     folderLabel: null,
@@ -32,6 +50,7 @@ let activeState = {
   },
   pullQueue: [], // fileIds requested by PC for the connected phone to send immediately
   allowPcBrowse: true, // Lets paired phone browse PC Desktop/Downloads/Documents directly
+  apkBundled: false,
 }
 
 function listAvailableLanInterfaces() {
@@ -198,28 +217,38 @@ function renderMobileTransferHtml(hostname) {
       <div id="pcFilesList" class="muted">Checking files shared from PC...</div>
     </div>
 
-    <!-- 2. MOUNT PHONE FOLDER SO PC CAN BROWSE PHONE FILE MANAGER! -->
-    <div class="card">
+    <!-- 2. FULL PHONE FILE MANAGER ON PC (SOVIRA PHONE LINK ANDROID APP + BROWSER FALLBACK) -->
+    <div class="card" style="border-color:#065f46;background:linear-gradient(180deg,#06241d 0%,#0f172a 100%);">
       <div class="row-between">
-        <h2>Let PC Browse My Phone Files</h2>
-        <span id="mountedCountPill" class="muted" style="font-weight:700;color:#34d399;"></span>
+        <h2 style="color:#6ee7b7;">Browse ALL Phone Folders From PC</h2>
+        <span class="muted" style="font-size:11px;font-weight:800;color:#34d399;">No USB Needed</span>
       </div>
-      <p class="muted" style="margin-bottom:10px;">
-        Pick any phone folder (Downloads, Camera, Documents) to show all its files inside your Windows PC Explorer — then click <strong>Pull to PC</strong> right from Windows!
+      <p class="muted" style="margin-bottom:12px;">
+        Mobile browsers block automatic access to phone storage. Install our tiny <strong>Sovira Phone Link</strong> helper (~50 KB, downloads offline right from your PC!) to view <strong>Downloads, Camera, Documents, Pictures, WhatsApp &amp; ALL folders</strong> on your Windows PC automatically!
       </p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <label class="drop drop-green" for="phoneFolderPicker" style="padding:14px 10px;">
-          <div style="font-size:13px;font-weight:800;color:#6ee7b7;">Mount Phone Folder</div>
-          <div class="muted" style="font-size:11px;margin-top:2px;">Browse full folder on PC</div>
-          <input id="phoneFolderPicker" type="file" webkitdirectory directory multiple style="display:none;" />
-        </label>
-        <label class="drop drop-green" for="phoneMultiPicker" style="padding:14px 10px;">
-          <div style="font-size:13px;font-weight:800;color:#6ee7b7;">Expose Selected Files</div>
-          <div class="muted" style="font-size:11px;margin-top:2px;">Photos, Docs &amp; Videos</div>
-          <input id="phoneMultiPicker" type="file" multiple style="display:none;" />
-        </label>
+      <a class="btn" href="/Sovira-Phone-Link.apk" download="Sovira-Phone-Link.apk" style="display:block;text-align:center;text-decoration:none;background:#059669;margin-bottom:10px;">
+        Download Sovira Phone Link (Android • Offline)
+      </a>
+      <p class="muted" style="font-size:11px;margin-bottom:10px;">
+        After installing, open <strong>Sovira Phone Link</strong> → tap <strong>Allow All Files Access</strong> → enter PIN shown on PC.
+      </p>
+      <div style="border-top:1px solid #1e293b;padding-top:10px;margin-top:6px;">
+        <div class="row-between" style="margin-bottom:6px;">
+          <span class="muted" style="font-size:11px;">Or share selected files via browser (iPhone / Quick):</span>
+          <span id="mountedCountPill" class="muted" style="font-weight:700;color:#34d399;"></span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label class="drop drop-green" for="phoneMultiPicker" style="padding:10px 8px;">
+            <div style="font-size:12px;font-weight:800;color:#6ee7b7;">Pick Phone Files</div>
+            <input id="phoneMultiPicker" type="file" multiple style="display:none;" />
+          </label>
+          <label class="drop drop-green" for="phoneFolderPicker" style="padding:10px 8px;">
+            <div style="font-size:12px;font-weight:800;color:#6ee7b7;">Pick Folder</div>
+            <input id="phoneFolderPicker" type="file" webkitdirectory directory multiple style="display:none;" />
+          </label>
+        </div>
+        <div id="pullStatus" class="muted" style="margin-top:8px;color:#67e8f9;"></div>
       </div>
-      <div id="pullStatus" class="muted" style="margin-top:8px;color:#67e8f9;"></div>
     </div>
 
     <!-- 3. DIRECT SEND PHONE -> PC -->
@@ -520,6 +549,76 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
       return res.end(renderMobileTransferHtml(hostname))
     }
 
+    // Serve bundled Sovira Phone Link Android APK 100% offline directly over local Wi-Fi!
+    if (parsed.pathname === '/Sovira-Phone-Link.apk' && req.method === 'GET') {
+      const apkPath = findBundledPhoneApk()
+      if (apkPath && fs.existsSync(apkPath)) {
+        const stat = fs.statSync(apkPath)
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Length': stat.size,
+          'Content-Disposition': 'attachment; filename="Sovira-Phone-Link.apk"',
+        })
+        return fs.createReadStream(apkPath).pipe(res)
+      }
+      res.writeHead(302, { Location: PHONE_APK_FALLBACK_URL })
+      return res.end()
+    }
+
+    // Native Android companion app (Sovira Phone Link) registers its full Wi-Fi file server here!
+    if (parsed.pathname === '/api/phone-bridge/register' && req.method === 'POST') {
+      const chunks = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+          if (String(body.pin || '').trim() !== activeState.pin) {
+            res.writeHead(403, { 'Content-Type': 'application/json' })
+            return res.end(JSON.stringify({ error: 'Incorrect 6-digit PIN' }))
+          }
+          const effectiveIp =
+            remoteIp && remoteIp !== '127.0.0.1' && remoteIp !== '::1'
+              ? remoteIp
+              : String(body.phoneIp || remoteIp || '127.0.0.1')
+          const phonePort = Number(body.phonePort || 47895)
+          const deviceName = String(body.deviceName || 'Android Phone')
+          const nowIso = new Date().toISOString()
+
+          activeState.phoneBridge = {
+            connected: true,
+            deviceName,
+            androidVersion: body.androidVersion ? String(body.androidVersion) : null,
+            ip: effectiveIp,
+            port: phonePort,
+            freeGb: typeof body.freeGb === 'number' ? body.freeGb : null,
+            totalGb: typeof body.totalGb === 'number' ? body.totalGb : null,
+            shortcuts: body.shortcuts && typeof body.shortcuts === 'object' ? body.shortcuts : {},
+            connectedAt: activeState.phoneBridge.connectedAt || nowIso,
+            lastSeenAt: nowIso,
+          }
+
+          const deviceRecord = {
+            id: effectiveIp,
+            name: `${deviceName} (Full File Manager)`,
+            ip: effectiveIp,
+            connectedAt: nowIso,
+          }
+          activeState.connectedDevices = [
+            deviceRecord,
+            ...activeState.connectedDevices.filter((d) => d.id !== deviceRecord.id),
+          ].slice(0, 10)
+
+          if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ ok: true, hostname, registeredIp: effectiveIp }))
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ error: 'Invalid bridge registration payload' }))
+        }
+      })
+      return
+    }
+
     if (parsed.pathname === '/api/pair' && req.method === 'POST') {
       const chunks = []
       req.on('data', (c) => chunks.push(c))
@@ -740,10 +839,230 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
     interfaces,
     connectedDevices: [],
     pullQueue: [],
+    phoneBridge: {
+      connected: false,
+      deviceName: null,
+      androidVersion: null,
+      ip: null,
+      port: null,
+      freeGb: null,
+      totalGb: null,
+      shortcuts: {},
+      connectedAt: null,
+      lastSeenAt: null,
+    },
     phoneLibrary: { deviceName: null, folderLabel: null, updatedAt: null, files: [] },
+    apkBundled: Boolean(findBundledPhoneApk()),
   }
+  startLanDiscoveryBeacon()
   if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
   return getWifiTransferState()
+}
+
+function findBundledPhoneApk() {
+  const candidates = [
+    path.join(__dirname, '..', 'assets', 'Sovira-Phone-Link.apk'),
+    path.join(process.resourcesPath || '', 'app.asar.unpacked', 'assets', 'Sovira-Phone-Link.apk'),
+    path.join(process.resourcesPath || '', 'assets', 'Sovira-Phone-Link.apk'),
+  ]
+  for (const p of candidates) {
+    try {
+      if (p && fs.existsSync(p) && fs.statSync(p).isFile()) return p
+    } catch {
+      // ignore
+    }
+  }
+  return null
+}
+
+function startLanDiscoveryBeacon() {
+  stopLanDiscoveryBeacon()
+  try {
+    discoverySocket = dgram.createSocket('udp4')
+    discoverySocket.on('error', () => {})
+    discoverySocket.bind(() => {
+      try {
+        discoverySocket.setBroadcast(true)
+      } catch {
+        // ignore
+      }
+      const sendBeacon = () => {
+        if (!activeState.running || !discoverySocket) return
+        try {
+          const payload = Buffer.from(
+            JSON.stringify({
+              app: 'sovira-pc-doctor',
+              host: os.hostname(),
+              ip: activeState.ip,
+              port: activeState.port,
+            })
+          )
+          discoverySocket.send(payload, 0, payload.length, DISCOVERY_UDP_PORT, '255.255.255.255')
+        } catch {
+          // ignore
+        }
+      }
+      sendBeacon()
+      discoveryTimer = setInterval(sendBeacon, 2500)
+    })
+  } catch {
+    // ignore UDP errors
+  }
+}
+
+function stopLanDiscoveryBeacon() {
+  if (discoveryTimer) {
+    clearInterval(discoveryTimer)
+    discoveryTimer = null
+  }
+  if (discoverySocket) {
+    try {
+      discoverySocket.close()
+    } catch {
+      // ignore
+    }
+    discoverySocket = null
+  }
+}
+
+function phoneBridgeRequestJson(endpointPath) {
+  return new Promise((resolve, reject) => {
+    const b = activeState.phoneBridge
+    if (!b || !b.connected || !b.ip || !b.port) {
+      return reject(new Error('Phone Link is not connected. Open Sovira Phone Link on your Android phone first.'))
+    }
+    const sep = endpointPath.includes('?') ? '&' : '?'
+    const fullUrl = `http://${b.ip}:${b.port}${endpointPath}${sep}pin=${encodeURIComponent(activeState.pin || '')}`
+    const req = http.get(fullUrl, { timeout: 10000 }, (res) => {
+      const chunks = []
+      res.on('data', (c) => chunks.push(c))
+      res.on('end', () => {
+        try {
+          const text = Buffer.concat(chunks).toString('utf8')
+          const data = JSON.parse(text || '{}')
+          if (res.statusCode !== 200) {
+            return reject(new Error(data.error || `Phone returned HTTP ${res.statusCode}`))
+          }
+          resolve(data)
+        } catch (e) {
+          reject(new Error('Invalid response from phone'))
+        }
+      })
+    })
+    req.on('timeout', () => {
+      req.destroy()
+      reject(new Error('Phone did not respond. Keep Sovira Phone Link open on your phone screen.'))
+    })
+    req.on('error', (err) => {
+      reject(new Error(`Could not reach phone (${err.code || err.message}). Keep Sovira Phone Link open.`))
+    })
+  })
+}
+
+async function browsePhoneBridge(relPath = '') {
+  const data = await phoneBridgeRequestJson(`/api/list?path=${encodeURIComponent(relPath || '')}`)
+  return {
+    ok: true,
+    path: data.path || '',
+    exists: data.exists !== false,
+    items: Array.isArray(data.items) ? data.items : [],
+    bridge: activeState.phoneBridge,
+  }
+}
+
+async function searchPhoneBridge(queryText = '', relPath = '') {
+  const data = await phoneBridgeRequestJson(
+    `/api/search?q=${encodeURIComponent(queryText || '')}&path=${encodeURIComponent(relPath || '')}`
+  )
+  return {
+    ok: true,
+    query: queryText,
+    items: Array.isArray(data.items) ? data.items : [],
+  }
+}
+
+function downloadFromPhoneBridge(relPath, fileName, onUpdate) {
+  return new Promise((resolve, reject) => {
+    const b = activeState.phoneBridge
+    if (!b || !b.connected || !b.ip || !b.port) {
+      return reject(new Error('Phone Link is not connected.'))
+    }
+    if (!fs.existsSync(activeState.saveDir)) {
+      fs.mkdirSync(activeState.saveDir, { recursive: true })
+    }
+    const safeName = path.basename(fileName || relPath || `phone-file-${Date.now()}`)
+    const target = path.join(activeState.saveDir, safeName)
+    const fullUrl = `http://${b.ip}:${b.port}/api/download?path=${encodeURIComponent(relPath)}&pin=${encodeURIComponent(activeState.pin || '')}`
+
+    const req = http.get(fullUrl, { timeout: 60000 }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume()
+        return reject(new Error(`Phone returned HTTP ${res.statusCode}`))
+      }
+      const ws = fs.createWriteStream(target)
+      res.pipe(ws)
+      ws.on('finish', () => {
+        ws.close(() => {
+          const sizeBytes = fs.existsSync(target) ? fs.statSync(target).size : 0
+          const sizeMb = Number((sizeBytes / (1024 * 1024)).toFixed(2))
+          activeState.receivedFiles = [
+            {
+              name: safeName,
+              path: target,
+              sizeMb,
+              receivedAt: new Date().toISOString(),
+            },
+            ...activeState.receivedFiles.filter((f) => f.name !== safeName),
+          ].slice(0, 30)
+          if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
+          resolve({ ok: true, name: safeName, savedPath: target, sizeMb })
+        })
+      })
+      ws.on('error', (err) => reject(err))
+    })
+    req.on('error', (err) => reject(err))
+  })
+}
+
+function uploadToPhoneBridge(localFilePath, targetPhoneDir = 'Download') {
+  return new Promise((resolve, reject) => {
+    const b = activeState.phoneBridge
+    if (!b || !b.connected || !b.ip || !b.port) {
+      return reject(new Error('Phone Link is not connected.'))
+    }
+    if (!localFilePath || !fs.existsSync(localFilePath)) {
+      return reject(new Error('Selected PC file does not exist.'))
+    }
+    const stat = fs.statSync(localFilePath)
+    const fileName = path.basename(localFilePath)
+    const reqPath = `/api/upload?dir=${encodeURIComponent(targetPhoneDir || 'Download')}&name=${encodeURIComponent(fileName)}&pin=${encodeURIComponent(activeState.pin || '')}`
+
+    const req = http.request(
+      {
+        hostname: b.ip,
+        port: b.port,
+        path: reqPath,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': stat.size,
+        },
+        timeout: 60000,
+      },
+      (res) => {
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          if (res.statusCode !== 200) {
+            return reject(new Error(`Upload failed (HTTP ${res.statusCode})`))
+          }
+          resolve({ ok: true, name: fileName, dir: targetPhoneDir || 'Download' })
+        })
+      }
+    )
+    req.on('error', (err) => reject(err))
+    fs.createReadStream(localFilePath).pipe(req)
+  })
 }
 
 function requestPullFromPhone(fileId, onUpdate) {
@@ -801,6 +1120,7 @@ function allowWifiInWindowsFirewall() {
 }
 
 function stopWifiTransferServer(onUpdate) {
+  stopLanDiscoveryBeacon()
   if (server) {
     try {
       server.close()
@@ -818,6 +1138,18 @@ function stopWifiTransferServer(onUpdate) {
     qrDataUrl: null,
     connectedDevices: [],
     pullQueue: [],
+    phoneBridge: {
+      connected: false,
+      deviceName: null,
+      androidVersion: null,
+      ip: null,
+      port: null,
+      freeGb: null,
+      totalGb: null,
+      shortcuts: {},
+      connectedAt: null,
+      lastSeenAt: null,
+    },
     phoneLibrary: { deviceName: null, folderLabel: null, updatedAt: null, files: [] },
   }
   if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
@@ -851,6 +1183,10 @@ function addSharedPcFiles(filePaths = [], onUpdate) {
 function getWifiTransferState() {
   return {
     ...activeState,
+    phoneBridge: {
+      ...(activeState.phoneBridge || {}),
+      shortcuts: { ...((activeState.phoneBridge && activeState.phoneBridge.shortcuts) || {}) },
+    },
     phoneLibrary: {
       ...activeState.phoneLibrary,
       files: [...(activeState.phoneLibrary.files || [])],
@@ -865,5 +1201,9 @@ module.exports = {
   allowWifiInWindowsFirewall,
   addSharedPcFiles,
   requestPullFromPhone,
+  browsePhoneBridge,
+  searchPhoneBridge,
+  downloadFromPhoneBridge,
+  uploadToPhoneBridge,
   getWifiTransferState,
 }

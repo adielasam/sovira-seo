@@ -26,6 +26,10 @@ const {
   allowWifiInWindowsFirewall,
   addSharedPcFiles,
   requestPullFromPhone,
+  browsePhoneBridge,
+  searchPhoneBridge,
+  downloadFromPhoneBridge,
+  uploadToPhoneBridge,
   getWifiTransferState,
 } = require('./src/wifiTransfer')
 const { runInWorker } = require('./src/workerRunner')
@@ -1413,13 +1417,39 @@ ipcMain.handle('agent:wifi-pull-file', (_event, fileId) => {
   return state
 })
 
-ipcMain.handle('agent:open-this-pc', async () => {
-  if (process.platform === 'win32') {
-    const { spawn } = require('child_process')
-    spawn('explorer.exe', ['shell:MyComputerFolder'], { detached: true, stdio: 'ignore' }).unref()
-    return true
+ipcMain.handle('agent:phone-bridge-browse', async (_event, relPath) => {
+  return await browsePhoneBridge(relPath || '')
+})
+
+ipcMain.handle('agent:phone-bridge-search', async (_event, payload) => {
+  return await searchPhoneBridge(payload?.query || '', payload?.path || '')
+})
+
+ipcMain.handle('agent:phone-bridge-download', async (_event, payload) => {
+  const res = await downloadFromPhoneBridge(payload?.relativePath || '', payload?.name || '', (next) => {
+    state.wifiTransfer = next
+    broadcastState()
+  })
+  addLog(`Downloaded "${res.name}" (${res.sizeMb} MB) from phone over Wi-Fi.`, 'success')
+  broadcastState()
+  return res
+})
+
+ipcMain.handle('agent:phone-bridge-upload', async (_event, targetPhoneDir) => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: `Send PC Files Into Phone Folder (${targetPhoneDir || 'Download'})`,
+    properties: ['openFile', 'multiSelections'],
+  })
+  if (result.canceled || result.filePaths.length === 0) {
+    return { ok: false, canceled: true }
   }
-  return false
+  const uploaded = []
+  for (const fp of result.filePaths) {
+    const r = await uploadToPhoneBridge(fp, targetPhoneDir || 'Download')
+    uploaded.push(r.name)
+  }
+  addLog(`Uploaded ${uploaded.length} PC file(s) directly to phone folder "${targetPhoneDir || 'Download'}".`, 'success')
+  return { ok: true, uploaded }
 })
 
 ipcMain.handle('agent:wifi-pick-files', async () => {

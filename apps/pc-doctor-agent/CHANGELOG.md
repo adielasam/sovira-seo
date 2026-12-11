@@ -1,5 +1,10 @@
 # Sovira PC Doctor — Changelog
 
+## v1.5.0 (2026-12-11) — Full Wi-Fi Phone File Manager on PC (Zero USB Needed!)
+- **New `Sovira Phone Link` Android Companion App (~50 KB, bundled offline inside the PC app!):** Download it right from the QR code page on your phone over local Wi-Fi (no internet required), grant All Files Access once, and enter the 6-digit PIN.
+- **Full Browse Phone Folders Directly Inside Windows Sovira PC Doctor:** Exact mirror of how your phone browses PC folders — tabs for **All Storage, Downloads, Camera, Pictures, Documents, WhatsApp, Videos, Music**, full subfolder navigation (`← Up`), instant search across ALL phone files, 1-click **Save to PC**, and **Upload PC File Here** straight into any phone folder over local Wi-Fi (no USB Explorer!).
+- **Automatic Wi-Fi PC Discovery:** Sovira PC Doctor broadcasts a local UDP discovery beacon so `Sovira Phone Link` finds your Windows PC automatically on the same Wi-Fi.
+
 ## v1.4.3 (2026-12-11) — Two-Way File Manager (Phone Explorer on PC + PC Folder Browser on Phone)
 - Fixed Android Chrome aggressive caching on `GET /api/files` (`&_t=` cache-buster + `no-store` headers + manual **Refresh** button + 1.5s live sync) so PC → Phone files appear instantly on your phone!
 - Added **Connected Phone File Manager** right inside Windows Sovira PC Doctor: tap **Mount Phone Folder** (or **Expose Selected Files**) on your phone, then search & browse all phone files directly on Windows and click **Pull to PC** to transfer any file over local Wi-Fi!

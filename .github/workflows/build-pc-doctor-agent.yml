@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'apps/pc-doctor-agent/**'
+      - 'apps/pc-doctor-phone/**'
       - '.github/workflows/build-pc-doctor-agent.yml'
   workflow_dispatch:
 
@@ -13,7 +14,35 @@ permissions:
   contents: write
 
 jobs:
+  build-phone-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/pc-doctor-phone
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Sovira-Phone-Link.apk
+        run: |
+          sed -i 's/\r$//' build-apk.sh
+          bash build-apk.sh
+
+      - name: Upload Sovira-Phone-Link.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovira-phone-link-apk
+          path: apps/pc-doctor-phone/dist/Sovira-Phone-Link.apk
+
   build-windows-installer:
+    needs: build-phone-apk
     runs-on: windows-latest
     defaults:
       run:
@@ -28,26 +57,32 @@ jobs:
         with:
           node-version: 22
 
+      - name: Download Sovira-Phone-Link.apk into Windows agent assets
+        uses: actions/download-artifact@v4
+        with:
+          name: sovira-phone-link-apk
+          path: apps/pc-doctor-agent/assets
+
       - name: Install dependencies
         run: npm install
 
       - name: Build 1-Click Sovira-PC-Doctor-Setup.exe
         run: npm run build:exe
 
-      - name: Publish Sovira-PC-Doctor-Setup.exe to GitHub Release
+      - name: Publish Sovira-PC-Doctor-Setup.exe & Sovira-Phone-Link.apk to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: pc-doctor-latest
           name: Sovira PC Doctor Windows Agent (Latest)
           body: |
-            1-Click Windows installer for **Sovira PC Doctor**.
+            1-Click Windows installer for **Sovira PC Doctor** + **Sovira Phone Link (Android Companion APK)**.
             - Automatically monitors CPU, RAM, disk space, startup apps, and temp files every 60 seconds.
-            - Starts silently in the Windows System Tray on boot.
-            - Pairs securely to `sovira.com.ng/pc-doctor-app` / `pc-doctor.sovira.com.ng` via a 6-character owner code.
+            - Full two-way offline Wi-Fi File Manager: browse ALL PC folders from your phone AND browse ALL phone folders (Downloads, Camera, Pictures, Documents, WhatsApp & Internal Storage) directly from your Windows PC — no USB cable needed.
           files: |
             apps/pc-doctor-agent/dist/Sovira-PC-Doctor-Setup.exe
             apps/pc-doctor-agent/dist/Sovira-PC-Doctor-Setup.exe.blockmap
             apps/pc-doctor-agent/dist/latest.yml
+            apps/pc-doctor-agent/assets/Sovira-Phone-Link.apk
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
