@@ -31,6 +31,46 @@ export async function POST(req: Request) {
     const admin = createAdminClient()
     const now = Date.now()
     const nowIso = new Date(now).toISOString()
+    const requireLicense = process.env.PC_DOCTOR_REQUIRE_LICENSE === 'true'
+
+    // FREE LAUNCH MODE (default until creator sets PC_DOCTOR_REQUIRE_LICENSE=true in Vercel)
+    if (!requireLicense && !code) {
+      // Best-effort anonymous install count tracking for Creator Admin analytics (non-blocking)
+      try {
+        const { data: existing } = await admin
+          .from('pc_doctor_trials')
+          .select('id')
+          .eq('hardware_dna_hash', coreHash)
+          .maybeSingle()
+
+        if (!existing) {
+          const expiresAt = new Date(now + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString()
+          await admin.from('pc_doctor_trials').insert({
+            hardware_dna_hash: coreHash,
+            hostname: hardwareDna.hostname || 'Windows-PC',
+            os_version: hardwareDna.osVersion || 'Windows',
+            hardware_dna_preview: hardwareDna,
+            trial_started_at: nowIso,
+            trial_expires_at: expiresAt,
+            last_seen_at: nowIso,
+          })
+        } else {
+          await admin
+            .from('pc_doctor_trials')
+            .update({ last_seen_at: nowIso, hostname: hardwareDna.hostname || 'Windows-PC' })
+            .eq('id', existing.id)
+        }
+      } catch {
+        // Never block Free Edition users even if SQL table isn't initialized yet
+      }
+
+      return NextResponse.json({
+        status: 'free_edition',
+        monetizationActive: false,
+        premiumUnlocked: true,
+        message: 'Sovira PC Doctor Free Edition — all features unlocked!',
+      })
+    }
 
     // 1. Check explicit code if supplied
     if (code) {

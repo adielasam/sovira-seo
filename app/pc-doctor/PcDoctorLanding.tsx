@@ -224,21 +224,21 @@ export default function PcDoctorLanding() {
           <div className="max-w-7xl mx-auto relative z-10">
             <div className="grid lg:grid-cols-12 gap-12 lg:gap-10 items-center">
               <div className="lg:col-span-6 space-y-7">
-                <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs sm:text-sm font-semibold">
-                  <ShieldCheck className="w-4 h-4 text-cyan-400" />
-                  <span>Sovira PC Doctor v1.4.0 • One-Time ₦4,000 / PC</span>
+                <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs sm:text-sm font-semibold">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Sovira PC Doctor v1.4.1 • 100% Free Early Access</span>
                 </div>
 
                 <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.08]">
                   Clean, Speed Up &amp; Track Your Windows PC —{' '}
                   <span className="bg-gradient-to-r from-blue-400 via-cyan-300 to-emerald-400 bg-clip-text text-transparent">
-                    Pay Once. Own Forever.
+                    100% Free Right Now.
                   </span>
                 </h1>
 
                 <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
-                  Free 10GB–30GB of hidden junk &amp; duplicates, stop Chrome RAM bloat, recover deleted files, transfer files over Wi-Fi, and control or lock your PC from your iPhone.{' '}
-                  <strong className="text-white">14-day free trial, then ₦4,000 one-time per PC.</strong>
+                  Free 10GB–30GB of hidden junk &amp; duplicates, stop Chrome RAM bloat, recover deleted files, transfer files offline over Wi-Fi (no internet needed), and control or lock your PC from your iPhone.{' '}
+                  <strong className="text-white">Free Early Access — automatic updates included.</strong>
                 </p>
 
                 <div className="flex flex-col sm:flex-row gap-3.5 pt-1">
@@ -247,31 +247,30 @@ export default function PcDoctorLanding() {
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] px-7 py-4 text-base font-bold text-white shadow-lg shadow-blue-600/30 transition-all"
                   >
                     <Download className="w-5 h-5" />
-                    Download Free 14-Day Trial (.exe)
+                    Download Free for Windows (.exe)
                   </a>
 
-                  <button
-                    type="button"
-                    onClick={() => openBuyModal(1)}
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 px-6 py-4 text-base font-bold text-emerald-300 transition-all cursor-pointer"
+                  <a
+                    href={DASHBOARD_APP_URL}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 px-6 py-4 text-base font-bold text-emerald-300 transition-all"
                   >
-                    <KeyRound className="w-5 h-5" />
-                    Buy Lifetime Key (₦4,000)
-                  </button>
+                    <Smartphone className="w-5 h-5" />
+                    Open iPhone Dashboard
+                  </a>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm text-slate-400 pt-2">
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    No monthly subscription
+                    100% Free — no card or activation code needed today
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    Hardware DNA format-safe licence
+                    Offline local Wi-Fi transfer (zero data)
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    Paystack or Bank Transfer
+                    Auto-updates to newest versions
                   </span>
                 </div>
 
@@ -487,13 +486,13 @@ export default function PcDoctorLanding() {
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-3xl mx-auto mb-12">
               <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-                Simple One-Time Pricing — Zero Subscriptions
+                Free Launch Access
               </span>
               <h2 className="text-3xl sm:text-4xl font-extrabold text-white mt-2">
-                ₦4,000 One-Time Per PC — Own It Forever
+                Free to Download &amp; Use — All 12 Tools Unlocked
               </h2>
               <p className="text-slate-400 mt-3 text-base sm:text-lg">
-                Start with a full 14-day free trial. Then pay once via Paystack (instant activation code) or Bank Transfer.
+                Download Sovira PC Doctor free today during our Early Access rollout. You’ll automatically receive newer versions as we ship more tools.
               </p>
             </div>
 

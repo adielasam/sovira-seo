@@ -129,21 +129,16 @@ function saveLocalLicenseState(record, localDnaHash) {
 
 function evaluateLocalStatus(localRecord) {
   const now = Date.now()
-  if (!localRecord || localRecord.tampered) {
-    // Initialize fresh local 14-day trial window until server verify syncs true hardware trial start
-    const startedAt = new Date(now).toISOString()
-    const expiresAt = new Date(now + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString()
+  // Default Free Launch Mode until server enables PC_DOCTOR_REQUIRE_LICENSE=true
+  if (!localRecord || localRecord.tampered || localRecord.status === 'free_edition') {
     return {
-      status: 'trial',
+      status: 'free_edition',
+      monetizationActive: false,
       premiumUnlocked: true,
       code: null,
-      trialStartedAt: startedAt,
-      trialExpiresAt: expiresAt,
-      daysLeft: TRIAL_DAYS,
+      daysLeft: null,
       graceUntil: null,
-      message: localRecord?.tampered
-        ? 'Local licence file mismatch detected — verifying online with Sovira Server.'
-        : '14-day Free Trial active (all premium features unlocked).',
+      message: 'Sovira PC Doctor Free Edition — All features unlocked • Automatic updates enabled',
     }
   }
 
@@ -264,6 +259,18 @@ async function verifyLicenseOnline({ serverUrl, hardwareDna }) {
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) return localEval
+
+    if (data.status === 'free_edition') {
+      const saved = saveLocalLicenseState(
+        {
+          status: 'free_edition',
+          code: null,
+          verifiedAt: new Date().toISOString(),
+        },
+        hardwareDna.localDnaHash
+      )
+      return evaluateLocalStatus(saved)
+    }
 
     if (data.status === 'licensed' && data.receipt) {
       const saved = saveLocalLicenseState(

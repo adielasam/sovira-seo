@@ -782,18 +782,23 @@ function renderState(state) {
     }
   }
 
-  // v1.4.0 Licence Banner + CPU/RAM Guard Alert + New Tools Rendering
+  // v1.4.1 Licence Banner (Hidden cleanly during Free Launch Mode; activates automatically if monetization is turned on)
   const lic = state.licenseState
-  if (lic && els.licenseBannerTitle) {
-    if (lic.status === 'licensed') {
+  if (lic && els.licenseBanner && els.licenseBannerTitle) {
+    if (lic.status === 'free_edition') {
+      els.licenseBanner.classList.add('hidden')
+    } else if (lic.status === 'licensed') {
+      els.licenseBanner.classList.remove('hidden')
       els.licenseBannerTitle.textContent = `Lifetime Pro Active (${lic.code})`
       els.licenseBannerSub.textContent = `Hardware-locked to this PC • Offline grace: ${lic.graceDaysLeft ?? 14} days`
       els.openActivateBtn.textContent = 'Licence Info'
     } else if (lic.status === 'trial') {
+      els.licenseBanner.classList.remove('hidden')
       els.licenseBannerTitle.textContent = `Free Trial: ${lic.daysLeft ?? 14} Day(s) Remaining`
       els.licenseBannerSub.textContent = 'One-time ₦4,000 Lifetime Licence — Paystack or transfer to 0138909032'
       els.openActivateBtn.textContent = 'Activate Key'
     } else {
+      els.licenseBanner.classList.remove('hidden')
       els.licenseBannerTitle.textContent = 'Trial Expired — Activation Required (₦4,000 One-Time)'
       els.licenseBannerSub.textContent = lic.message || 'Enter your Sovira activation key to unlock all Pro features.'
       els.openActivateBtn.textContent = 'Unlock Now'
@@ -911,7 +916,12 @@ function renderState(state) {
     if (wt.running && wt.url) {
       els.wifiUrlText.textContent = wt.url
       els.wifiPinText.textContent = wt.pin || '------'
-      els.wifiQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(wt.url)}`
+      if (wt.qrDataUrl) {
+        els.wifiQrImg.src = wt.qrDataUrl
+        els.wifiQrImg.classList.remove('hidden')
+      } else {
+        els.wifiQrImg.classList.add('hidden')
+      }
     }
     els.wifiSharedList.innerHTML =
       wt.sharedFiles && wt.sharedFiles.length

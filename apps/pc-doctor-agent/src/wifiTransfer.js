@@ -3,6 +3,7 @@ const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const QRCode = require('qrcode')
 
 let server = null
 let activeState = {
@@ -11,6 +12,7 @@ let activeState = {
   port: null,
   pin: null,
   url: null,
+  qrDataUrl: null,
   saveDir: path.join(os.homedir(), 'Downloads', 'Sovira-Transfer'),
   sharedFiles: [],
   receivedFiles: [],
@@ -289,16 +291,29 @@ function startWifiTransferServer(onUpdate) {
     })
 
     server.on('error', reject)
-    server.listen(0, '0.0.0.0', () => {
+    server.listen(0, '0.0.0.0', async () => {
       const addr = server.address()
       const port = typeof addr === 'object' && addr ? addr.port : 47890
+      const url = `http://${ip}:${port}/?pin=${pin}`
+      let qrDataUrl = null
+      try {
+        // 100% offline local QR generation — zero internet required!
+        qrDataUrl = await QRCode.toDataURL(url, {
+          width: 180,
+          margin: 1,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        })
+      } catch {
+        qrDataUrl = null
+      }
       activeState = {
         ...activeState,
         running: true,
         ip,
         port,
         pin,
-        url: `http://${ip}:${port}/?pin=${pin}`,
+        url,
+        qrDataUrl,
       }
       if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
       resolve(getWifiTransferState())
@@ -321,6 +336,7 @@ function stopWifiTransferServer(onUpdate) {
     port: null,
     pin: null,
     url: null,
+    qrDataUrl: null,
   }
   if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
   return getWifiTransferState()

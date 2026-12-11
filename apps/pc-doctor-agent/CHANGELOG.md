@@ -1,5 +1,9 @@
 # Sovira PC Doctor — Changelog
 
+## v1.4.1 (2026-12-11) — Free Launch Edition + 100% Offline Local Wi-Fi Transfer
+- **100% Free Launch Mode:** All 12 tools unlocked free right now with automatic background updates (future Pro licensing can be toggled anytime from the server via `PC_DOCTOR_REQUIRE_LICENSE=true`).
+- **100% Offline Local QR Code & Wi-Fi Transfer:** QR code now generates completely locally offline (`qrcode` data URL) with zero internet dependency — works over any local Wi-Fi router or phone hotspot with zero mobile data used.
+
 ## v1.4.0 (2026-12-11) — Full Premium Edition & Hardware-Locked Licensing
 - **Hardware-Locked One-Time Licensing (₦4,000 / PC):**
   - 14-day full-feature Free Trial tracked by Hardware DNA, then requires a creator/Paystack-issued `SOV-XXXX-XXXX-XXXX` activation key.
