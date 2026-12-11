@@ -1,5 +1,10 @@
 # Sovira PC Doctor — Changelog
 
+## v1.4.3 (2026-12-11) — Two-Way File Manager (Phone Explorer on PC + PC Folder Browser on Phone)
+- Fixed Android Chrome aggressive caching on `GET /api/files` (`&_t=` cache-buster + `no-store` headers + manual **Refresh** button + 1.5s live sync) so PC → Phone files appear instantly on your phone!
+- Added **Connected Phone File Manager** right inside Windows Sovira PC Doctor: tap **Mount Phone Folder** (or **Expose Selected Files**) on your phone, then search & browse all phone files directly on Windows and click **Pull to PC** to transfer any file over local Wi-Fi!
+- Added **Browse PC Folders** on the phone (Downloads, Desktop, Documents, Pictures) so you can grab any file from your PC directly onto your phone + **USB Phone Explorer** shortcut.
+
 ## v1.4.2 (2026-12-11) — Bulletproof Local Wi-Fi Phone ↔ PC Pairing
 - Fixed mobile pairing UI CSS visibility bug (`!important` on `.hidden`) and added real `POST /api/pair` handshake that immediately displays **Connected Phones** live inside the Windows app.
 - Added **Wi-Fi / PC Mobile Hotspot Network Switcher** (automatically excludes VPN adapters like Wintun and lets you switch cleanly between Router Wi-Fi and Windows Mobile Hotspot `192.168.137.1` in 1 click).

@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('soviraAgent', {
   stopWifiTransfer: () => ipcRenderer.invoke('agent:wifi-stop'),
   selectWifiIp: (ip) => ipcRenderer.invoke('agent:wifi-select-ip', ip),
   allowWifiFirewall: () => ipcRenderer.invoke('agent:wifi-allow-firewall'),
+  pullFileFromPhone: (fileId) => ipcRenderer.invoke('agent:wifi-pull-file', fileId),
+  openThisPc: () => ipcRenderer.invoke('agent:open-this-pc'),
   pickFilesToShare: () => ipcRenderer.invoke('agent:wifi-pick-files'),
   openExternalUrl: (url) => ipcRenderer.invoke('agent:open-external', url),
   openPath: (folderPath) => ipcRenderer.invoke('agent:open-path', folderPath),

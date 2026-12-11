@@ -7,7 +7,8 @@ const { execFile } = require('child_process')
 const QRCode = require('qrcode')
 
 const PREFERRED_PORTS = [47890, 47891, 47892, 47893, 47894, 47895]
-const VIRTUAL_ADAPTER_REGEX = /wintun|wireguard|tailscale|zerotier|vethernet|vmware|virtualbox|vbox|wsl|docker|loopback|nordlynx|openvpn|tap-windows/i
+const VIRTUAL_ADAPTER_REGEX =
+  /wintun|wireguard|tailscale|zerotier|vethernet|vmware|virtualbox|vbox|wsl|docker|loopback|nordlynx|openvpn|tap-windows/i
 
 let server = null
 let activeState = {
@@ -22,7 +23,15 @@ let activeState = {
   saveDir: path.join(os.homedir(), 'Downloads', 'Sovira-Transfer'),
   sharedFiles: [],
   receivedFiles: [],
-  firewallHint: null,
+  // Live Phone File Explorer state (populated when phone mounts folder/files)
+  phoneLibrary: {
+    deviceName: null,
+    folderLabel: null,
+    updatedAt: null,
+    files: [], // { id, name, relativePath, sizeBytes, sizeMb, type, status }
+  },
+  pullQueue: [], // fileIds requested by PC for the connected phone to send immediately
+  allowPcBrowse: true, // Lets paired phone browse PC Desktop/Downloads/Documents directly
 }
 
 function listAvailableLanInterfaces() {
@@ -91,6 +100,41 @@ async function generateOfflineQr(url) {
   }
 }
 
+function getPcBrowseRoot(folderKey) {
+  const home = os.homedir()
+  const map = {
+    Downloads: path.join(home, 'Downloads'),
+    Desktop: path.join(home, 'Desktop'),
+    Documents: path.join(home, 'Documents'),
+    Pictures: path.join(home, 'Pictures'),
+  }
+  return map[folderKey] || map.Downloads
+}
+
+function listPcBrowseFiles(folderKey = 'Downloads') {
+  const root = getPcBrowseRoot(folderKey)
+  if (!fs.existsSync(root)) return []
+  try {
+    return fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isFile() && !e.name.startsWith('.'))
+      .slice(0, 60)
+      .map((e) => {
+        const full = path.join(root, e.name)
+        const st = fs.statSync(full)
+        return {
+          name: e.name,
+          folder: folderKey,
+          sizeMb: Number((st.size / (1024 * 1024)).toFixed(2)),
+          mtimeMs: st.mtimeMs,
+        }
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+  } catch {
+    return []
+  }
+}
+
 function renderMobileTransferHtml(hostname) {
   const safeHost = String(hostname || 'Windows PC').replace(/[<>]/g, '')
   return `<!DOCTYPE html>
@@ -101,23 +145,30 @@ function renderMobileTransferHtml(hostname) {
 <title>Sovira Wi-Fi Transfer — ${safeHost}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #070b14; color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 18px; }
-  .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-  .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 20px; padding: 18px; }
+  body { background: #070b14; color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; }
+  .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; padding-bottom: 30px; }
+  .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 20px; padding: 16px; }
   h1 { font-size: 20px; font-weight: 900; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #94a3b8; margin-bottom: 10px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #94a3b8; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
   .muted { font-size: 13px; color: #94a3b8; line-height: 1.45; }
   .pill-ok { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(16,185,129,.16); border: 1px solid rgba(16,185,129,.4); color: #34d399; font-size: 12px; font-weight: 800; margin-top: 10px; }
   .pin-input { width: 100%; background: #020617; border: 2px solid #334155; border-radius: 14px; padding: 14px; color: #67e8f9; font-size: 26px; font-weight: 900; text-align: center; letter-spacing: .25em; margin: 12px 0; outline: none; }
-  .pin-input:focus { border-color: #3b82f6; }
-  .drop { display: block; border: 2px dashed #3b82f6; border-radius: 18px; padding: 26px 14px; text-align: center; background: rgba(37,99,235,.08); cursor: pointer; }
-  .btn { width: 100%; border: none; border-radius: 14px; padding: 15px; font-size: 15px; font-weight: 800; color: #fff; background: #2563eb; cursor: pointer; }
-  .btn:active { transform: scale(.98); }
+  .drop { display: block; border: 2px dashed #3b82f6; border-radius: 16px; padding: 20px 14px; text-align: center; background: rgba(37,99,235,.08); cursor: pointer; }
+  .drop-green { border-color: #10b981; background: rgba(16,185,129,.1); }
+  .btn { width: 100%; border: none; border-radius: 14px; padding: 14px; font-size: 15px; font-weight: 800; color: #fff; background: #2563eb; cursor: pointer; }
+  .btn-sm { border: 1px solid #334155; background: #1e293b; color: #e2e8f0; border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+  .tab-btn { border: 1px solid #1e293b; background: #020617; color: #94a3b8; border-radius: 10px; padding: 8px 4px; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .tab-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
   .bar-wrap { height: 10px; border-radius: 999px; background: #1e293b; overflow: hidden; margin-top: 10px; }
   .bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #10b981); transition: width .15s; }
   .file-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 12px; border-radius: 12px; background: #020617; border: 1px solid #1e293b; margin-top: 8px; font-size: 13px; }
-  .dl-btn { background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: 800; padding: 8px 14px; border-radius: 10px; font-size: 12px; flex-shrink: 0; }
-  .transfer-stack { display: flex; flex-direction: column; gap: 16px; }
+  .file-meta { min-width: 0; flex: 1; }
+  .file-name { font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .dl-btn { background: #10b981; color: #052e16; text-decoration: none; font-weight: 900; padding: 9px 14px; border-radius: 10px; font-size: 12px; flex-shrink: 0; }
+  .transfer-stack { display: flex; flex-direction: column; gap: 14px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -131,32 +182,82 @@ function renderMobileTransferHtml(hostname) {
 
   <div id="pinCard" class="card">
     <h2>Enter 6-Digit Pairing PIN</h2>
-    <p class="muted">Enter the 6-digit PIN shown inside Sovira PC Doctor on your Windows PC.</p>
+    <p class="muted" style="margin-top:4px;">Enter the 6-digit PIN shown inside Sovira PC Doctor on your Windows PC.</p>
     <input id="pinInput" class="pin-input" maxlength="6" inputmode="numeric" placeholder="000000" />
     <button id="unlockBtn" class="btn">Pair &amp; Connect</button>
     <p id="pinErr" class="muted" style="color:#fda4af;margin-top:10px;"></p>
   </div>
 
   <div id="transferApp" class="transfer-stack hidden">
+    <!-- 1. PC -> PHONE SHARED FILES (WITH INSTANT CACHE-BUSTED SYNC) -->
     <div class="card">
-      <h2>Send Files: Phone → PC</h2>
+      <div class="row-between">
+        <h2>Files From PC → Phone</h2>
+        <button id="refreshPcBtn" type="button" class="btn-sm">Refresh</button>
+      </div>
+      <div id="pcFilesList" class="muted">Checking files shared from PC...</div>
+    </div>
+
+    <!-- 2. MOUNT PHONE FOLDER SO PC CAN BROWSE PHONE FILE MANAGER! -->
+    <div class="card">
+      <div class="row-between">
+        <h2>Let PC Browse My Phone Files</h2>
+        <span id="mountedCountPill" class="muted" style="font-weight:700;color:#34d399;"></span>
+      </div>
+      <p class="muted" style="margin-bottom:10px;">
+        Pick any phone folder (Downloads, Camera, Documents) to show all its files inside your Windows PC Explorer — then click <strong>Pull to PC</strong> right from Windows!
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label class="drop drop-green" for="phoneFolderPicker" style="padding:14px 10px;">
+          <div style="font-size:13px;font-weight:800;color:#6ee7b7;">Mount Phone Folder</div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">Browse full folder on PC</div>
+          <input id="phoneFolderPicker" type="file" webkitdirectory directory multiple style="display:none;" />
+        </label>
+        <label class="drop drop-green" for="phoneMultiPicker" style="padding:14px 10px;">
+          <div style="font-size:13px;font-weight:800;color:#6ee7b7;">Expose Selected Files</div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">Photos, Docs &amp; Videos</div>
+          <input id="phoneMultiPicker" type="file" multiple style="display:none;" />
+        </label>
+      </div>
+      <div id="pullStatus" class="muted" style="margin-top:8px;color:#67e8f9;"></div>
+    </div>
+
+    <!-- 3. DIRECT SEND PHONE -> PC -->
+    <div class="card">
+      <div class="row-between">
+        <h2>Send Directly: Phone → PC</h2>
+      </div>
       <label class="drop" for="filePicker">
-        <div style="font-size:16px;font-weight:800;color:#fff;">Tap to Choose Photos, Videos or Files</div>
-        <div class="muted" style="margin-top:5px;">Fast local Wi-Fi • Automatic chunked resume</div>
+        <div style="font-size:15px;font-weight:800;color:#fff;">Tap to Send Photos, Videos or Docs Now</div>
+        <div class="muted" style="margin-top:4px;font-size:12px;">Fast local Wi-Fi • Automatic chunked resume</div>
         <input id="filePicker" type="file" multiple style="display:none;" />
       </label>
-      <div id="uploadStatus" class="muted" style="margin-top:12px;"></div>
+      <div id="uploadStatus" class="muted" style="margin-top:10px;"></div>
       <div class="bar-wrap"><div id="uploadBar" class="bar"></div></div>
     </div>
 
+    <!-- 4. BROWSE PC FOLDERS FROM PHONE -->
     <div class="card">
-      <h2>Download Files: PC → Phone</h2>
-      <div id="pcFilesList" class="muted">Checking files shared from PC...</div>
+      <div class="row-between">
+        <h2>Browse PC Folders</h2>
+        <button id="refreshBrowseBtn" type="button" class="btn-sm">Reload</button>
+      </div>
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-folder="Downloads">Downloads</button>
+        <button type="button" class="tab-btn" data-folder="Desktop">Desktop</button>
+        <button type="button" class="tab-btn" data-folder="Documents">Documents</button>
+        <button type="button" class="tab-btn" data-folder="Pictures">Pictures</button>
+      </div>
+      <div id="pcBrowseList" class="muted">Loading PC files...</div>
     </div>
   </div>
 </div>
 <script>
 let activePin = (new URLSearchParams(location.search).get('pin') || '').trim();
+let activeBrowseFolder = 'Downloads';
+const mountedFileMap = new Map(); // id -> File object held live in memory for instant Pull-to-PC!
+let pullingBusy = false;
+
 const pinCard = document.getElementById('pinCard');
 const transferApp = document.getElementById('transferApp');
 const pairedPill = document.getElementById('pairedPill');
@@ -164,28 +265,140 @@ const pinInput = document.getElementById('pinInput');
 const pinErr = document.getElementById('pinErr');
 const unlockBtn = document.getElementById('unlockBtn');
 
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
 function renderPcFiles(files) {
   const box = document.getElementById('pcFilesList');
   if (!files || !files.length) {
-    box.innerHTML = '<p class="muted">No files shared from PC yet. Click "Share PC Files to Phone" on Windows and they will appear here automatically.</p>';
+    box.innerHTML = '<p class="muted">No files shared from PC yet. Click "Share PC Files to Phone" on Windows — they will appear here automatically in 2 seconds.</p>';
     return;
   }
   box.innerHTML = files.map(function(f, idx) {
-    return '<div class="file-row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
-      f.name.replace(/</g,'&lt;') + ' <small style="color:#64748b;">(' + f.sizeMb + ' MB)</small></span>' +
-      '<a class="dl-btn" href="/api/download/' + idx + '?pin=' + encodeURIComponent(activePin) + '" download>Download</a></div>';
+    return '<div class="file-row"><div class="file-meta"><div class="file-name">' + esc(f.name) +
+      '</div><div class="file-sub">' + f.sizeMb + ' MB • Ready from PC</div></div>' +
+      '<a class="dl-btn" href="/api/download/' + idx + '?pin=' + encodeURIComponent(activePin) + '&_t=' + Date.now() + '" download="' + esc(f.name) + '">Save to Phone</a></div>';
   }).join('');
 }
 
-async function refreshSharedFiles() {
+function renderPcBrowseFiles(files) {
+  const box = document.getElementById('pcBrowseList');
+  if (!files || !files.length) {
+    box.innerHTML = '<p class="muted">No files in PC ' + esc(activeBrowseFolder) + ' folder.</p>';
+    return;
+  }
+  box.innerHTML = files.slice(0, 30).map(function(f) {
+    return '<div class="file-row"><div class="file-meta"><div class="file-name">' + esc(f.name) +
+      '</div><div class="file-sub">' + f.sizeMb + ' MB • PC ' + esc(f.folder) + '</div></div>' +
+      '<a class="dl-btn" href="/api/pc-browse-download?pin=' + encodeURIComponent(activePin) + '&folder=' + encodeURIComponent(f.folder) + '&name=' + encodeURIComponent(f.name) + '" download="' + esc(f.name) + '">Save</a></div>';
+  }).join('');
+}
+
+async function uploadSingleFile(file, statusEl, barEl, pullId) {
+  const CHUNK = 2 * 1024 * 1024;
+  const startTs = Date.now();
+  const offRes = await fetch('/api/upload-offset?pin=' + encodeURIComponent(activePin) + '&name=' + encodeURIComponent(file.name) + '&_t=' + Date.now(), { cache: 'no-store' });
+  let offset = offRes.ok ? ((await offRes.json()).offset || 0) : 0;
+  if (offset >= file.size) offset = 0;
+
+  while (offset < file.size) {
+    const end = Math.min(file.size, offset + CHUNK);
+    const slice = file.slice(offset, end);
+    const q = '/api/upload-chunk?pin=' + encodeURIComponent(activePin) +
+      '&name=' + encodeURIComponent(file.name) +
+      '&offset=' + offset +
+      '&total=' + file.size +
+      (pullId ? '&pullId=' + encodeURIComponent(pullId) : '') +
+      '&_t=' + Date.now();
+    const res = await fetch(q, { method: 'POST', body: slice, cache: 'no-store' });
+    if (!res.ok) throw new Error('Interrupted at ' + Math.round((offset / file.size) * 100) + '%');
+    offset = end;
+    const pct = Math.round((offset / file.size) * 100);
+    const sec = Math.max(0.15, (Date.now() - startTs) / 1000);
+    const mbps = ((offset / (1024 * 1024)) / sec).toFixed(1);
+    if (barEl) barEl.style.width = pct + '%';
+    if (statusEl) statusEl.textContent = 'Sending ' + file.name + ' — ' + pct + '% (' + mbps + ' MB/s)';
+  }
+  if (statusEl) statusEl.textContent = '✓ Saved "' + file.name + '" to PC Downloads\\\\Sovira-Transfer!';
+}
+
+async function pollPcUpdates() {
   if (!activePin) return;
   try {
-    const res = await fetch('/api/files?pin=' + encodeURIComponent(activePin));
-    if (res.ok) {
-      const data = await res.json();
-      renderPcFiles(data.sharedFiles || []);
+    const res = await fetch('/api/files?pin=' + encodeURIComponent(activePin) + '&_t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    renderPcFiles(data.sharedFiles || []);
+
+    // Handle any remote "Pull to PC" file requests triggered from the Windows PC File Explorer!
+    const pullQueue = data.pullQueue || [];
+    if (!pullingBusy && pullQueue.length > 0) {
+      pullingBusy = true;
+      const pullStatus = document.getElementById('pullStatus');
+      const barEl = document.getElementById('uploadBar');
+      try {
+        for (const fileId of pullQueue) {
+          const f = mountedFileMap.get(fileId);
+          if (f) {
+            pullStatus.textContent = 'PC requested "' + f.name + '" — sending over Wi-Fi...';
+            await uploadSingleFile(f, pullStatus, barEl, fileId);
+          }
+        }
+      } catch (err) {
+        pullStatus.textContent = 'Transfer paused: ' + err.message;
+      } finally {
+        pullingBusy = false;
+      }
     }
   } catch (e) {}
+}
+
+async function loadPcBrowseFolder(folder) {
+  activeBrowseFolder = folder;
+  document.querySelectorAll('.tab-btn').forEach(function(b) {
+    b.classList.toggle('active', b.getAttribute('data-folder') === folder);
+  });
+  try {
+    const res = await fetch('/api/pc-browse?pin=' + encodeURIComponent(activePin) + '&folder=' + encodeURIComponent(folder) + '&_t=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      renderPcBrowseFiles(data.files || []);
+    }
+  } catch (e) {}
+}
+
+async function mountPhoneFiles(fileList) {
+  const files = Array.from(fileList || []).filter(function(f) { return f && f.size > 0; });
+  if (!files.length) return;
+  mountedFileMap.clear();
+  const manifest = files.slice(0, 300).map(function(f, idx) {
+    const id = 'pf_' + idx + '_' + f.size;
+    mountedFileMap.set(id, f);
+    const rel = f.webkitRelativePath || f.name;
+    return {
+      id: id,
+      name: f.name,
+      relativePath: rel,
+      sizeBytes: f.size,
+      sizeMb: Number((f.size / (1024 * 1024)).toFixed(2)),
+      type: f.type || 'file'
+    };
+  });
+
+  const firstRel = manifest[0].relativePath || '';
+  const folderLabel = firstRel.includes('/') ? firstRel.split('/')[0] : 'Selected Phone Files';
+
+  const res = await fetch('/api/phone-library?pin=' + encodeURIComponent(activePin) + '&_t=' + Date.now(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folderLabel: folderLabel, files: manifest })
+  });
+  if (res.ok) {
+    document.getElementById('mountedCountPill').textContent = manifest.length + ' files visible on PC';
+    document.getElementById('pullStatus').textContent =
+      '✓ Shared "' + folderLabel + '" (' + manifest.length + ' files) with your PC! You can now browse & pull any file from Windows.';
+  }
 }
 
 async function pairWithPin(code) {
@@ -193,10 +406,11 @@ async function pairWithPin(code) {
   unlockBtn.disabled = true;
   unlockBtn.textContent = 'Pairing...';
   try {
-    const res = await fetch('/api/pair', {
+    const res = await fetch('/api/pair?_t=' + Date.now(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: code })
+      body: JSON.stringify({ pin: code }),
+      cache: 'no-store'
     });
     const data = await res.json().catch(function() { return {}; });
     if (!res.ok) {
@@ -210,7 +424,8 @@ async function pairWithPin(code) {
     transferApp.classList.remove('hidden');
     pairedPill.classList.remove('hidden');
     renderPcFiles(data.sharedFiles || []);
-    setInterval(refreshSharedFiles, 3000);
+    loadPcBrowseFolder('Downloads');
+    setInterval(pollPcUpdates, 1500);
     return true;
   } catch (err) {
     pinErr.textContent = 'Could not reach PC. Ensure both devices are on the same Wi-Fi.';
@@ -221,45 +436,31 @@ async function pairWithPin(code) {
 }
 
 unlockBtn.addEventListener('click', function() { pairWithPin(pinInput.value.trim()); });
-if (activePin.length === 6) {
-  pinInput.value = activePin;
-  pairWithPin(activePin);
-}
-
-// Chunked resumable upload (2 MB chunks)
+document.getElementById('refreshPcBtn').addEventListener('click', pollPcUpdates);
+document.getElementById('refreshBrowseBtn').addEventListener('click', function() { loadPcBrowseFolder(activeBrowseFolder); });
+document.querySelectorAll('.tab-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() { loadPcBrowseFolder(btn.getAttribute('data-folder')); });
+});
+document.getElementById('phoneFolderPicker').addEventListener('change', function(e) { mountPhoneFiles(e.target.files); });
+document.getElementById('phoneMultiPicker').addEventListener('change', function(e) { mountPhoneFiles(e.target.files); });
 document.getElementById('filePicker').addEventListener('change', async function(e) {
   const files = Array.from(e.target.files || []);
   const statusEl = document.getElementById('uploadStatus');
   const barEl = document.getElementById('uploadBar');
-  const CHUNK = 2 * 1024 * 1024;
-
   for (const file of files) {
-    const startTs = Date.now();
-    const offRes = await fetch('/api/upload-offset?pin=' + encodeURIComponent(activePin) + '&name=' + encodeURIComponent(file.name));
-    let offset = offRes.ok ? ((await offRes.json()).offset || 0) : 0;
-    if (offset >= file.size) offset = 0;
-
-    while (offset < file.size) {
-      const end = Math.min(file.size, offset + CHUNK);
-      const slice = file.slice(offset, end);
-      const res = await fetch('/api/upload-chunk?pin=' + encodeURIComponent(activePin) + '&name=' + encodeURIComponent(file.name) + '&offset=' + offset + '&total=' + file.size, {
-        method: 'POST',
-        body: slice
-      });
-      if (!res.ok) {
-        statusEl.textContent = 'Upload paused — pick the same file again to resume from ' + Math.round((offset / file.size) * 100) + '%';
-        return;
-      }
-      offset = end;
-      const pct = Math.round((offset / file.size) * 100);
-      const sec = Math.max(0.2, (Date.now() - startTs) / 1000);
-      const mbps = ((offset / (1024 * 1024)) / sec).toFixed(1);
-      barEl.style.width = pct + '%';
-      statusEl.textContent = 'Sending ' + file.name + ' — ' + pct + '% (' + mbps + ' MB/s)';
+    try {
+      await uploadSingleFile(file, statusEl, barEl, null);
+    } catch (err) {
+      statusEl.textContent = 'Upload paused (' + err.message + ') — pick the file again to resume.';
+      return;
     }
-    statusEl.textContent = '✓ Saved "' + file.name + '" to PC Downloads\\\\Sovira-Transfer!';
   }
 });
+
+if (activePin.length === 6) {
+  pinInput.value = activePin;
+  pairWithPin(activePin);
+}
 </script>
 </body>
 </html>`
@@ -272,11 +473,8 @@ function listenOnPreferredPort(httpServer, ports = PREFERRED_PORTS) {
       const port = idx < ports.length ? ports[idx++] : 0
       const onError = (err) => {
         httpServer.removeListener('listening', onListening)
-        if (err.code === 'EADDRINUSE' && port !== 0) {
-          tryNext()
-        } else {
-          reject(err)
-        }
+        if (err.code === 'EADDRINUSE' && port !== 0) tryNext()
+        else reject(err)
       }
       const onListening = () => {
         httpServer.removeListener('error', onError)
@@ -309,7 +507,10 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
   const hostname = os.hostname()
 
   server = http.createServer((req, res) => {
-    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+    res.setHeader('Pragma', 'no-cache')
+    res.setHeader('Expires', '0')
+
     const parsed = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
     const reqPin = parsed.searchParams.get('pin') || ''
     const remoteIp = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '')
@@ -325,8 +526,7 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
       req.on('end', () => {
         try {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
-          const submittedPin = String(body.pin || '').trim()
-          if (submittedPin !== activeState.pin) {
+          if (String(body.pin || '').trim() !== activeState.pin) {
             res.writeHead(403, { 'Content-Type': 'application/json' })
             return res.end(JSON.stringify({ error: 'Incorrect 6-digit PIN. Please check your PC screen.' }))
           }
@@ -361,7 +561,77 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
 
     if (parsed.pathname === '/api/files' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ sharedFiles: activeState.sharedFiles }))
+      return res.end(
+        JSON.stringify({
+          sharedFiles: activeState.sharedFiles,
+          pullQueue: activeState.pullQueue,
+        })
+      )
+    }
+
+    // Phone uploads its mounted folder/file directory so Windows PC can browse phone files!
+    if (parsed.pathname === '/api/phone-library' && req.method === 'POST') {
+      const chunks = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+          const files = Array.isArray(body.files) ? body.files.slice(0, 300) : []
+          activeState.phoneLibrary = {
+            deviceName: detectDeviceLabel(req.headers['user-agent']),
+            folderLabel: String(body.folderLabel || 'Phone Storage'),
+            updatedAt: new Date().toISOString(),
+            files: files.map((f) => ({
+              id: String(f.id),
+              name: String(f.name || 'file'),
+              relativePath: String(f.relativePath || f.name || 'file'),
+              sizeBytes: Number(f.sizeBytes || 0),
+              sizeMb: Number(f.sizeMb || 0),
+              type: String(f.type || 'file'),
+              status: 'on_phone',
+            })),
+          }
+          if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ ok: true, count: activeState.phoneLibrary.files.length }))
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          return res.end(JSON.stringify({ error: 'Invalid phone library payload' }))
+        }
+      })
+      return
+    }
+
+    // Browse PC folders from phone (Downloads, Desktop, Documents, Pictures)
+    if (parsed.pathname === '/api/pc-browse' && req.method === 'GET') {
+      if (!activeState.allowPcBrowse) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        return res.end(JSON.stringify({ files: [] }))
+      }
+      const folder = parsed.searchParams.get('folder') || 'Downloads'
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ files: listPcBrowseFiles(folder) }))
+    }
+
+    if (parsed.pathname === '/api/pc-browse-download' && req.method === 'GET') {
+      if (!activeState.allowPcBrowse) {
+        res.writeHead(403)
+        return res.end('PC browsing disabled')
+      }
+      const folder = parsed.searchParams.get('folder') || 'Downloads'
+      const safeName = path.basename(parsed.searchParams.get('name') || '')
+      const fullPath = path.join(getPcBrowseRoot(folder), safeName)
+      if (!safeName || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+        res.writeHead(404)
+        return res.end('File not found')
+      }
+      const stat = fs.statSync(fullPath)
+      res.writeHead(200, {
+        'Content-Length': stat.size,
+        'Content-Disposition': `attachment; filename="${encodeURIComponent(safeName)}"`,
+        'Content-Type': 'application/octet-stream',
+      })
+      return fs.createReadStream(fullPath).pipe(res)
     }
 
     if (parsed.pathname === '/api/upload-offset' && req.method === 'GET') {
@@ -376,6 +646,7 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
       const safeName = path.basename(parsed.searchParams.get('name') || `file-${Date.now()}.bin`)
       const offset = Number(parsed.searchParams.get('offset') || 0)
       const total = Number(parsed.searchParams.get('total') || 0)
+      const pullId = parsed.searchParams.get('pullId') || ''
       const target = path.join(activeState.saveDir, safeName)
 
       const chunks = []
@@ -396,7 +667,14 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
                 receivedAt: new Date().toISOString(),
               },
               ...activeState.receivedFiles.filter((f) => f.name !== safeName),
-            ].slice(0, 25)
+            ].slice(0, 30)
+
+            if (pullId) {
+              activeState.pullQueue = activeState.pullQueue.filter((id) => id !== pullId)
+              activeState.phoneLibrary.files = activeState.phoneLibrary.files.map((f) =>
+                f.id === pullId ? { ...f, status: 'saved_to_pc' } : f
+              )
+            }
             if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
           }
           res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -417,6 +695,9 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
         return res.end('File not found')
       }
       const stat = fs.statSync(fileItem.path)
+      fileItem.downloadedCount = (fileItem.downloadedCount || 0) + 1
+      if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
+
       const range = req.headers.range
       if (range) {
         const [startStr, endStr] = range.replace(/bytes=/, '').split('-')
@@ -458,7 +739,21 @@ async function startWifiTransferServer(onUpdate, preferredIp = null) {
     qrDataUrl,
     interfaces,
     connectedDevices: [],
+    pullQueue: [],
+    phoneLibrary: { deviceName: null, folderLabel: null, updatedAt: null, files: [] },
   }
+  if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
+  return getWifiTransferState()
+}
+
+function requestPullFromPhone(fileId, onUpdate) {
+  if (!fileId) return getWifiTransferState()
+  if (!activeState.pullQueue.includes(fileId)) {
+    activeState.pullQueue = [...activeState.pullQueue, fileId]
+  }
+  activeState.phoneLibrary.files = activeState.phoneLibrary.files.map((f) =>
+    f.id === fileId ? { ...f, status: 'pulling' } : f
+  )
   if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
   return getWifiTransferState()
 }
@@ -522,6 +817,8 @@ function stopWifiTransferServer(onUpdate) {
     url: null,
     qrDataUrl: null,
     connectedDevices: [],
+    pullQueue: [],
+    phoneLibrary: { deviceName: null, folderLabel: null, updatedAt: null, files: [] },
   }
   if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
   return getWifiTransferState()
@@ -537,6 +834,7 @@ function addSharedPcFiles(filePaths = [], onUpdate) {
         name: path.basename(fp),
         path: fp,
         sizeMb: Number((st.size / (1024 * 1024)).toFixed(2)),
+        downloadedCount: 0,
       }
       activeState.sharedFiles = [
         item,
@@ -551,7 +849,13 @@ function addSharedPcFiles(filePaths = [], onUpdate) {
 }
 
 function getWifiTransferState() {
-  return { ...activeState }
+  return {
+    ...activeState,
+    phoneLibrary: {
+      ...activeState.phoneLibrary,
+      files: [...(activeState.phoneLibrary.files || [])],
+    },
+  }
 }
 
 module.exports = {
@@ -560,5 +864,6 @@ module.exports = {
   selectWifiInterface,
   allowWifiInWindowsFirewall,
   addSharedPcFiles,
+  requestPullFromPhone,
   getWifiTransferState,
 }

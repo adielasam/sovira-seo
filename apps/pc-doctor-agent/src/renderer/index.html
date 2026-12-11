@@ -571,12 +571,34 @@
                 <div class="head-actions" style="margin-top: 12px;">
                   <button id="pickShareFilesBtn" type="button" class="btn btn-emerald">Share PC Files to Phone</button>
                   <button id="openReceivedDirBtn" type="button" class="btn-outline-sm">Open Received Folder</button>
+                  <button id="openUsbPhoneBtn" type="button" class="btn-outline-sm">USB Phone Explorer</button>
                   <button id="allowFirewallBtn" type="button" class="btn-outline-sm">Allow Firewall</button>
                 </div>
                 <p class="muted-xs" style="margin-top: 8px;">
-                  Tip: If your router blocks phone-to-PC (AP isolation) or a VPN is active, turn on <strong>Windows Mobile Hotspot</strong> on this PC, connect your phone to it, and pick <strong>PC Mobile Hotspot (192.168.137.1)</strong> above — 100% offline!
+                  Tip: On your phone page, tap <strong>Mount Phone Folder</strong> to browse your phone’s files right below on Windows — or browse PC Downloads/Desktop directly from your phone!
                 </p>
               </div>
+            </div>
+          </div>
+
+          <!-- CONNECTED PHONE FILE EXPLORER (BROWSE PHONE FILES FROM PC!) -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Connected Phone File Manager (Browse Phone From PC)</span>
+                <p id="phoneExplorerSub" class="muted-xs">Tap "Mount Phone Folder" on your connected phone to see and pull any phone file directly from Windows.</p>
+              </div>
+              <span id="phoneExplorerCount" class="pill pill-neutral">0 files</span>
+            </div>
+            <input
+              id="phoneExplorerSearch"
+              type="text"
+              placeholder="Filter phone files by name or folder..."
+              class="text-input hidden"
+              style="margin-top: 8px;"
+            />
+            <div id="phoneExplorerList" class="check-list" style="margin-top: 8px;">
+              <div class="empty-note">Waiting for phone to share a folder (on your phone browser, tap "Mount Phone Folder" or "Expose Selected Files").</div>
             </div>
           </div>
 

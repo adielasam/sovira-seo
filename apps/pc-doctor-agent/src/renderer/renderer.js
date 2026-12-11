@@ -138,6 +138,11 @@ const els = {
   wifiAdapterSelect: document.getElementById('wifiAdapterSelect'),
   wifiConnectedBox: document.getElementById('wifiConnectedBox'),
   allowFirewallBtn: document.getElementById('allowFirewallBtn'),
+  openUsbPhoneBtn: document.getElementById('openUsbPhoneBtn'),
+  phoneExplorerSub: document.getElementById('phoneExplorerSub'),
+  phoneExplorerCount: document.getElementById('phoneExplorerCount'),
+  phoneExplorerSearch: document.getElementById('phoneExplorerSearch'),
+  phoneExplorerList: document.getElementById('phoneExplorerList'),
   pickShareFilesBtn: document.getElementById('pickShareFilesBtn'),
   openReceivedDirBtn: document.getElementById('openReceivedDirBtn'),
   wifiSharedList: document.getElementById('wifiSharedList'),
@@ -955,7 +960,9 @@ function renderState(state) {
       wt.sharedFiles && wt.sharedFiles.length
         ? wt.sharedFiles
             .map(
-              (f) => `<div class="history-row"><div class="item-text-col"><div class="item-title">${escapeHtml(f.name)}</div><div class="item-sub">${escapeHtml(f.path)}</div></div><span class="item-size">${fmtSize(f.sizeMb)}</span></div>`
+              (f) => `<div class="history-row"><div class="item-text-col"><div class="item-title">${escapeHtml(f.name)}</div><div class="item-sub">${escapeHtml(f.path)} ${
+                f.downloadedCount > 0 ? '• Downloaded by phone ✓' : '• Visible on phone now'
+              }</div></div><span class="item-size">${fmtSize(f.sizeMb)}</span></div>`
             )
             .join('')
         : '<div class="empty-note">No PC files shared yet.</div>'
@@ -967,6 +974,55 @@ function renderState(state) {
             )
             .join('')
         : '<div class="empty-note">Files sent from your phone save automatically to Downloads\\Sovira-Transfer.</div>'
+
+    // Connected Phone File Explorer (Browse & Pull from Phone to PC)
+    const pl = wt.phoneLibrary
+    if (pl && els.phoneExplorerList) {
+      const allPhoneFiles = pl.files || []
+      const q = (els.phoneExplorerSearch?.value || '').trim().toLowerCase()
+      const visibleFiles = q
+        ? allPhoneFiles.filter(
+            (f) =>
+              f.name.toLowerCase().includes(q) ||
+              (f.relativePath || '').toLowerCase().includes(q)
+          )
+        : allPhoneFiles
+      els.phoneExplorerCount.textContent = `${allPhoneFiles.length} files`
+      els.phoneExplorerSearch.classList.toggle('hidden', allPhoneFiles.length === 0)
+      if (allPhoneFiles.length > 0) {
+        els.phoneExplorerSub.textContent = `Browsing "${pl.folderLabel || 'Phone Folder'}" on ${
+          pl.deviceName || 'Connected Phone'
+        } — click Pull to PC on any file.`
+        els.phoneExplorerList.innerHTML = visibleFiles
+          .slice(0, 80)
+          .map(
+            (f) => `
+            <div class="history-row">
+              <div class="item-text-col">
+                <div class="item-title">${escapeHtml(f.name)}</div>
+                <div class="item-sub">${escapeHtml(f.relativePath || f.name)}</div>
+              </div>
+              <span class="item-size">${fmtSize(f.sizeMb)}</span>
+              <button
+                type="button"
+                class="btn-outline-sm"
+                data-pull-phone-file="${escapeHtml(f.id)}"
+                ${f.status === 'pulling' ? 'disabled' : ''}
+              >${
+                f.status === 'saved_to_pc'
+                  ? 'Saved ✓'
+                  : f.status === 'pulling'
+                  ? 'Pulling...'
+                  : 'Pull to PC'
+              }</button>
+            </div>`
+          )
+          .join('')
+      } else {
+        els.phoneExplorerList.innerHTML =
+          '<div class="empty-note">Waiting for phone to share a folder (on your phone browser, tap "Mount Phone Folder" or "Expose Selected Files").</div>'
+      }
+    }
   }
 
   // Emergency Backup & Licence Key Vault
@@ -1437,6 +1493,22 @@ if (els.allowFirewallBtn) {
   els.allowFirewallBtn.addEventListener('click', async () => {
     const res = await window.soviraAgent.allowWifiFirewall()
     alert(res.message || 'Firewall updated.')
+  })
+}
+if (els.openUsbPhoneBtn) {
+  els.openUsbPhoneBtn.addEventListener('click', () => window.soviraAgent.openThisPc())
+}
+if (els.phoneExplorerList) {
+  els.phoneExplorerList.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-pull-phone-file]')
+    if (!btn) return
+    const fileId = btn.getAttribute('data-pull-phone-file')
+    if (fileId) void runGuarded(() => window.soviraAgent.pullFileFromPhone(fileId))
+  })
+}
+if (els.phoneExplorerSearch) {
+  els.phoneExplorerSearch.addEventListener('input', () => {
+    window.soviraAgent.getState().then(renderState)
   })
 }
 if (els.openReceivedDirBtn) {

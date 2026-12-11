@@ -25,6 +25,7 @@ const {
   selectWifiInterface,
   allowWifiInWindowsFirewall,
   addSharedPcFiles,
+  requestPullFromPhone,
   getWifiTransferState,
 } = require('./src/wifiTransfer')
 const { runInWorker } = require('./src/workerRunner')
@@ -1400,6 +1401,25 @@ ipcMain.handle('agent:wifi-allow-firewall', async () => {
   const res = await allowWifiInWindowsFirewall()
   addLog(res.message, res.ok ? 'success' : 'warn')
   return res
+})
+
+ipcMain.handle('agent:wifi-pull-file', (_event, fileId) => {
+  state.wifiTransfer = requestPullFromPhone(fileId, (next) => {
+    state.wifiTransfer = next
+    broadcastState()
+  })
+  addLog('Requested file transfer from connected phone over Wi-Fi.', 'info')
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:open-this-pc', async () => {
+  if (process.platform === 'win32') {
+    const { spawn } = require('child_process')
+    spawn('explorer.exe', ['shell:MyComputerFolder'], { detached: true, stdio: 'ignore' }).unref()
+    return true
+  }
+  return false
 })
 
 ipcMain.handle('agent:wifi-pick-files', async () => {
