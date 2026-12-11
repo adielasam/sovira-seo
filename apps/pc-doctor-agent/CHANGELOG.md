@@ -1,0 +1,30 @@
+# Sovira PC Doctor — Changelog
+
+## v1.4.0 (2026-12-11) — Full Premium Edition & Hardware-Locked Licensing
+- **Hardware-Locked One-Time Licensing (₦4,000 / PC):**
+  - 14-day full-feature Free Trial tracked by Hardware DNA, then requires a creator/Paystack-issued `SOV-XXXX-XXXX-XXXX` activation key.
+  - Strictly locks each activation key to 1 PC (Motherboard UUID + Disk Serial + MAC). Same key on a 2nd PC is rejected; reinstalling or formatting the same PC restores Lifetime Pro automatically for free.
+  - 14-day offline grace period with periodic background verification and zero hard-coded master keys.
+  - Creator Admin Panel (`/pc-doctor-app/admin`) to generate single/bulk school codes, revoke, reset transfers, search buyers/PCs, and track revenue & active trials.
+  - Paystack instant-code checkout + Bank Transfer (`0138909032`, WhatsApp receipt to `+2348162337303`).
+- **One-Tap Boost + CPU/RAM Guard:** Alerts when CPU or RAM stays above 85% for 2+ minutes, flags the top memory hog, safely closes selected non-system apps with Before → After % reporting.
+- **Browser Saver:** Detects Chrome, Edge, Brave, and Firefox memory footprint (e.g. 4GB+ Chrome tabs) and safely closes or restarts cleanly with tab restore.
+- **Startup Manager Restore:** Enable/disable Windows startup apps with 1-click Restore Defaults.
+- **Heat & Battery Health:** Live CPU temperature, `powercfg /batteryreport` capacity & wear %, and shutdown/overheat risk warnings.
+- **Deep Undelete (`winfr`):** Guided Microsoft Windows File Recovery NTFS scan with honest warnings and safe separate restore destination.
+- **Pre-Format Emergency Vault:** One-click backup of `Documents`, `Desktop`, and `Pictures`.
+- **Encrypted Licence Key Vault:** Detects Windows OEM key and encrypts saved software serial keys (AES-256-GCM) tied to PC Hardware DNA.
+- **Remote Theft Lock & Loud Alarm:** Owner-triggered remote workstation lock + audible theft alarm + Find My PC live map.
+- **SMART Disk Predictor & Windows Security Check:** Physical disk SMART failure check + Windows Defender & Firewall health.
+- **1-Click Software Updater (`winget`):** Scans and updates outdated Windows software in 1 click.
+- **Scheduled Auto-Clean & Pre-Exam Lab Mode:** Daily/Weekly auto-clean schedule + 1-tap Pre-Exam Lab Mode.
+- **Offline Phone ↔ PC Wi-Fi File Transfer:** Zero-internet LAN server with 6-digit PIN, QR code, chunked upload resume, and Range download resume (20× faster than Bluetooth).
+
+## v1.3.0
+- Fixed false 99% CPU spike during scans, added Health Score Legend (`80–100 Normal`, `55–79 Fair`, `0–54 Needs Clean`), Deleted File Recovery, PC Hardware DNA App Vault, and Find My PC GPS/IP Tracker.
+
+## v1.2.0
+- Consumer rebrand (removed internal database labels), Boost RAM, Running Processes viewer, Startup toggles, Fluent UI icons.
+
+## v1.1.2
+- Worker threads eliminating `(Not Responding)` freezes, instant `ready-to-show` startup (no blank screen), guided Desktop Shortcut checkbox in Windows installer, and NTFS LZX compression (~64% smaller `C:` disk footprint).

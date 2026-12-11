@@ -73,6 +73,34 @@ export interface PcDna {
   installedApps?: Array<{ name: string; version?: string; publisher?: string }>
 }
 
+export interface BatteryThermalInfo {
+  hasBattery: boolean
+  chargePercent?: number | null
+  isCharging?: boolean
+  wearPercent?: number | null
+  designCapacityMwh?: number | null
+  fullChargeCapacityMwh?: number | null
+  cpuTempC?: number | null
+  shutdownRisk?: boolean
+  riskReason?: string | null
+}
+
+export interface SecuritySmartInfo {
+  diskHealthStatus?: string
+  smartPredictFailure?: boolean
+  defenderRealtimeEnabled?: boolean | null
+  firewallEnabled?: boolean | null
+  checkedAt?: string
+}
+
+export interface WifiTransferInfo {
+  running: boolean
+  url?: string | null
+  pin?: string | null
+  ip?: string | null
+  port?: number | null
+}
+
 export interface PcMetrics {
   healthScore: number
   healthStatus: 'Healthy' | 'Fair' | 'Critical'
@@ -92,6 +120,9 @@ export interface PcMetrics {
   storageReport?: StorageReport | null
   location?: PcLocation | null
   pcDna?: PcDna | null
+  batteryThermal?: BatteryThermalInfo | null
+  securitySmart?: SecuritySmartInfo | null
+  wifiTransfer?: WifiTransferInfo | null
   scannedAt?: string
   reportedAt?: string
 }

@@ -76,6 +76,12 @@ export async function POST(
     let queuedMessage = `Queued "${type.replace('_', ' ')}" from mobile dashboard`
     if (payload?.mode === 'locate_pc') {
       queuedMessage = 'Queued Find My PC location ping from mobile dashboard'
+    } else if (payload?.mode === 'lock_and_alarm') {
+      queuedMessage = 'Owner triggered Remote Theft Lock & Loud Alarm'
+    } else if (payload?.mode === 'pre_exam_lab_mode') {
+      queuedMessage = 'Queued Pre-Exam Lab Mode (Boost RAM + Clean Junk + Security Check)'
+    } else if (payload?.mode === 'winget_update') {
+      queuedMessage = 'Queued 1-Click Software Updater (winget)'
     } else if (payload?.mode === 'deep_storage') {
       queuedMessage = 'Queued Deep Storage & Duplicate File scan from dashboard'
     } else if (payload?.mode === 'approved_cleanup') {

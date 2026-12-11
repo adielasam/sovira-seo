@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, net } = require('electron')
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, net, dialog } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const localDb = require('./src/localDb')
@@ -6,6 +6,25 @@ const { loadConfig, saveConfig, clearPairing } = require('./src/config')
 const { getSystemIdentity } = require('./src/scanner')
 const { launchAppUninstaller, restartWindowsPc } = require('./src/actions')
 const { reinstallAppViaWinget } = require('./src/recoveryAndTracking')
+const {
+  getHardwareDna,
+  loadLocalLicenseState,
+  evaluateLocalStatus,
+  activateLicenseOnline,
+  verifyLicenseOnline,
+} = require('./src/licenseManager')
+const {
+  launchWinfrRecovery,
+  saveCustomVaultKey,
+  deleteCustomVaultKey,
+  upgradeViaWinget,
+} = require('./src/premiumTools')
+const {
+  startWifiTransferServer,
+  stopWifiTransferServer,
+  addSharedPcFiles,
+  getWifiTransferState,
+} = require('./src/wifiTransfer')
 const { runInWorker } = require('./src/workerRunner')
 const { initAutoUpdater, createInitialUpdateState } = require('./src/autoUpdater')
 
@@ -43,6 +62,25 @@ let state = {
   deletedFiles: null,
   pcDna: null,
   location: null,
+  hardwareDna: null,
+  licenseState: {
+    status: 'trial',
+    premiumUnlocked: true,
+    code: null,
+    daysLeft: 14,
+    message: 'Verifying licence...',
+  },
+  cpuGuardAlert: null,
+  browsers: null,
+  batteryThermal: null,
+  securitySmart: null,
+  winfrInfo: null,
+  keyVault: null,
+  outdatedApps: null,
+  lastBackup: null,
+  wifiTransfer: getWifiTransferState(),
+  autoCleanSchedule: 'off',
+  toolsBusy: false,
   scanHistory: [],
   cleanLogs: [],
   activityLog: [],
@@ -104,19 +142,10 @@ function hydrateInitialState() {
     if (cachedApps) state.spaceApps = cachedApps
     if (cachedDna) state.pcDna = cachedDna
     if (cachedLoc) state.location = cachedLoc
+    state.autoCleanSchedule = state.config.autoCleanSchedule || 'off'
   } catch (err) {
     // non-fatal on fresh launch
-    console.error('SQLite hydrate warning:', err)
-  }
-
-  const ownerIsProForever =
-    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
-  if (ownerIsProForever && !state.config.isLifetimePro) {
-    state.config = saveConfig({
-      planTier: 'pro_lifetime',
-      planLabel: 'Pro Forever',
-      isLifetimePro: true,
-    })
+    console.error('Cache hydrate warning:', err)
   }
 
   state.isOnline = checkOnline()
@@ -223,7 +252,36 @@ async function executeRemoteCommands(commands = []) {
     const payload = cmd.result && typeof cmd.result === 'object' ? cmd.result : {}
     addLog(`Remote command received: ${cmd.type.replace('_', ' ')}`, 'remote')
     try {
-      if (cmd.type === 'scan' && payload.mode === 'locate_pc') {
+      if (cmd.type === 'scan' && payload.mode === 'lock_and_alarm') {
+        const res = await runInWorker('triggerTheftLockAndAlarm')
+        const loc = await runInWorker('locatePc')
+        state.location = loc
+        localDb.saveCachedJson('latest_location', loc)
+        await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'completed',
+            message: `${res.message} Location: ${loc.city || loc.source}`,
+            result: { ...res, location: loc },
+            metrics: { ...(state.metrics || {}), location: loc },
+          }),
+        })
+        addLog('Remote Theft Lock & Alarm executed by owner.', 'warn')
+      } else if (cmd.type === 'scan' && payload.mode === 'pre_exam_lab_mode') {
+        const boostRes = await runBoostRamFlow('pre_exam_boost')
+        const cleanRes = await runQuickCleanFlow('pre_exam_clean')
+        const secRes = await runInWorker('scanSecurityAndSmart')
+        state.securitySmart = secRes
+        const freshMetrics = await performScan(false)
+        await apiFetch(`/api/pc-doctor/agent/commands/${cmd.id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify({
+            status: 'completed',
+            message: `Pre-Exam Lab Mode complete: freed ${cleanRes.result.freedMb} MB junk, RAM ${boostRes.result.ramBefore}% -> ${boostRes.result.ramAfter}%, Disk SMART: ${secRes.diskHealthStatus}.`,
+            metrics: { ...freshMetrics, securitySmart: secRes },
+          }),
+        })
+      } else if (cmd.type === 'scan' && payload.mode === 'locate_pc') {
         state.locating = true
         broadcastState()
         const loc = await runInWorker('locatePc')
@@ -377,6 +435,9 @@ async function syncPendingToCloud() {
       ...(state.storageReport ? { storageReport: state.storageReport } : {}),
       ...(state.pcDna ? { pcDna: state.pcDna } : {}),
       ...(state.location ? { location: state.location } : {}),
+      ...(state.batteryThermal ? { batteryThermal: state.batteryThermal } : {}),
+      ...(state.securitySmart ? { securitySmart: state.securitySmart } : {}),
+      wifiTransfer: state.wifiTransfer,
       offlineSync: {
         totalFreedMb: hist.totalFreedMb,
         spaceAppsCount: state.spaceApps?.apps?.length || 0,
@@ -433,17 +494,7 @@ async function syncPendingToCloud() {
       state.offlineBanner = null
       addLog('This PC was unpaired remotely. Local mode remains active.', 'warn')
     } else {
-      const ownerIsProForever =
-    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
-  if (ownerIsProForever && !state.config.isLifetimePro) {
-    state.config = saveConfig({
-      planTier: 'pro_lifetime',
-      planLabel: 'Pro Forever',
-      isLifetimePro: true,
-    })
-  }
-
-  state.isOnline = checkOnline()
+      state.isOnline = checkOnline()
       state.syncStatus = 'offline'
       state.lastSyncError = err.message
       state.offlineBanner = 'Offline — saved locally, will sync later'
@@ -458,18 +509,10 @@ async function syncPendingToCloud() {
   return state
 }
 
+let highLoadSinceMs = null
+
 async function performScan(triggerBackgroundSync = true) {
   state.scanning = true
-  const ownerIsProForever =
-    String(state.config.ownerEmail || '').trim().toLowerCase() === 'adielasam2015@gmail.com'
-  if (ownerIsProForever && !state.config.isLifetimePro) {
-    state.config = saveConfig({
-      planTier: 'pro_lifetime',
-      planLabel: 'Pro Forever',
-      isLifetimePro: true,
-    })
-  }
-
   state.isOnline = checkOnline()
   if (!state.isOnline) {
     state.syncStatus = 'offline'
@@ -482,7 +525,35 @@ async function performScan(triggerBackgroundSync = true) {
     state.metrics = metrics
     state.nextScanAt = new Date(Date.now() + SCAN_INTERVAL_MS).toISOString()
 
-    // Always write to local SQLite first (100% offline-first)
+    // CPU & RAM Guard: alert if CPU > 85% OR RAM > 85% continuously for 2+ minutes
+    const overloaded = metrics.cpuUsagePercent >= 85 || metrics.ramUsagePercent >= 85
+    if (overloaded) {
+      if (!highLoadSinceMs) highLoadSinceMs = Date.now()
+      const elapsedSec = Math.floor((Date.now() - highLoadSinceMs) / 1000)
+      if (elapsedSec >= 120) {
+        const topHog = (metrics.topProcesses || [])[0]
+        state.cpuGuardAlert = {
+          triggeredAt: new Date().toISOString(),
+          durationMin: Math.max(2, Math.floor(elapsedSec / 60)),
+          cpuPercent: metrics.cpuUsagePercent,
+          ramPercent: metrics.ramUsagePercent,
+          topHogName: topHog ? topHog.name : 'Heavy Background App',
+          topHogMb: topHog ? topHog.memoryMb : 0,
+        }
+      }
+    } else {
+      highLoadSinceMs = null
+      state.cpuGuardAlert = null
+    }
+
+    // Save startup defaults snapshot once so user can always restore startup items
+    if (Array.isArray(metrics.startupItems) && metrics.startupItems.length > 0 && !state.config.startupBackup) {
+      state.config = saveConfig({
+        startupBackup: metrics.startupItems.map((it) => ({ name: it.name, enabled: it.enabled })),
+      })
+    }
+
+    // Always write to local storage first (100% offline-first)
     localDb.saveScanResult(metrics)
     refreshHistoryState()
     broadcastState()
@@ -1089,6 +1160,246 @@ ipcMain.handle('agent:open-external', async (_event, url) => {
   return false
 })
 
+// --- v1.4.0 Licensing & Anti-Tamper IPC ---
+function ensurePremiumUnlocked() {
+  if (!state.licenseState?.premiumUnlocked) {
+    throw new Error('Your 14-day free trial has ended. Activate Sovira PC Doctor (₦4,000 one-time) to continue using premium tools.')
+  }
+}
+
+ipcMain.handle('agent:activate-license', async (_event, code) => {
+  if (!state.hardwareDna) {
+    state.hardwareDna = await getHardwareDna()
+  }
+  const res = await activateLicenseOnline({
+    serverUrl: state.config.serverUrl,
+    code,
+    hardwareDna: state.hardwareDna,
+  })
+  state.licenseState = res.licenseState
+  addLog(res.message, 'success')
+  broadcastState()
+  return { state, ...res }
+})
+
+ipcMain.handle('agent:verify-license', async () => {
+  if (!state.hardwareDna) {
+    state.hardwareDna = await getHardwareDna()
+  }
+  state.licenseState = await verifyLicenseOnline({
+    serverUrl: state.config.serverUrl,
+    hardwareDna: state.hardwareDna,
+  })
+  broadcastState()
+  return state
+})
+
+// --- v1.4.0 Premium Tools IPC ---
+ipcMain.handle('agent:restore-startup-defaults', async () => {
+  ensurePremiumUnlocked()
+  const backup = state.config.startupBackup || []
+  for (const item of backup) {
+    await runInWorker('setStartupAppEnabled', [item.name, Boolean(item.enabled)])
+  }
+  addLog(`Restored ${backup.length} Windows startup programs to saved defaults.`, 'success')
+  await performScan(true)
+  return state
+})
+
+ipcMain.handle('agent:scan-browsers', async () => {
+  state.toolsBusy = true
+  broadcastState()
+  try {
+    state.browsers = await runInWorker('scanBrowsers')
+    return state
+  } finally {
+    state.toolsBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:restart-browser', async (_event, payload) => {
+  ensurePremiumUnlocked()
+  state.toolsBusy = true
+  broadcastState()
+  try {
+    const res = await runInWorker('restartBrowserCleanly', [payload])
+    state.browsers = await runInWorker('scanBrowsers')
+    addLog(res.message, 'success')
+    await performScan(true)
+    return { state, result: res }
+  } finally {
+    state.toolsBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:scan-battery-thermal', async () => {
+  state.toolsBusy = true
+  broadcastState()
+  try {
+    state.batteryThermal = await runInWorker('scanBatteryAndThermal')
+    void syncPendingToCloud()
+    return state
+  } finally {
+    state.toolsBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:scan-security-smart', async () => {
+  state.toolsBusy = true
+  broadcastState()
+  try {
+    state.securitySmart = await runInWorker('scanSecurityAndSmart')
+    void syncPendingToCloud()
+    return state
+  } finally {
+    state.toolsBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:scan-outdated-apps', async () => {
+  state.toolsBusy = true
+  broadcastState()
+  try {
+    state.outdatedApps = await runInWorker('scanOutdatedApps')
+    addLog(`Found ${state.outdatedApps.apps.length} outdated app(s) ready for 1-click update.`, 'info')
+    return state
+  } finally {
+    state.toolsBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:upgrade-app', async (_event, packageId) => {
+  ensurePremiumUnlocked()
+  const res = upgradeViaWinget(packageId)
+  addLog(res.message, 'success')
+  return res
+})
+
+ipcMain.handle('agent:pre-exam-mode', async () => {
+  ensurePremiumUnlocked()
+  state.toolsBusy = true
+  broadcastState()
+  try {
+    const boostRes = await runBoostRamFlow('pre_exam_boost')
+    const cleanRes = await runQuickCleanFlow('pre_exam_clean')
+    state.securitySmart = await runInWorker('scanSecurityAndSmart')
+    state.batteryThermal = await runInWorker('scanBatteryAndThermal')
+    addLog(
+      `Pre-Exam Lab Mode complete: freed ${cleanRes.result.freedMb} MB, RAM ${boostRes.result.ramBefore}% -> ${boostRes.result.ramAfter}%.`,
+      'success'
+    )
+    return state
+  } finally {
+    state.toolsBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:set-auto-clean-schedule', (_event, schedule) => {
+  const valid = ['off', 'daily', 'weekly_friday'].includes(schedule) ? schedule : 'off'
+  state.config = saveConfig({ autoCleanSchedule: valid })
+  state.autoCleanSchedule = valid
+  addLog(`Scheduled Auto-Clean set to: ${valid.replace('_', ' ')}`, 'info')
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:launch-winfr', async (_event, payload) => {
+  ensurePremiumUnlocked()
+  const res = launchWinfrRecovery(payload || {})
+  addLog(res.message, 'info')
+  return res
+})
+
+ipcMain.handle('agent:emergency-backup', async (_event, payload) => {
+  ensurePremiumUnlocked()
+  state.recoveryBusy = true
+  broadcastState()
+  try {
+    const res = await runInWorker('runEmergencyBackup', [payload || {}])
+    state.lastBackup = res
+    addLog(res.message, 'success')
+    return { state, result: res }
+  } finally {
+    state.recoveryBusy = false
+    broadcastState()
+  }
+})
+
+ipcMain.handle('agent:save-vault-key', async (_event, payload) => {
+  ensurePremiumUnlocked()
+  if (!state.hardwareDna) state.hardwareDna = await getHardwareDna()
+  const savedKeys = saveCustomVaultKey({
+    localDnaHash: state.hardwareDna.localDnaHash,
+    ...payload,
+  })
+  state.keyVault = { ...(state.keyVault || {}), savedKeys }
+  addLog(`Saved encrypted licence key for "${payload.softwareName}" to Hardware DNA Vault.`, 'success')
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:delete-vault-key', async (_event, id) => {
+  if (!state.hardwareDna) state.hardwareDna = await getHardwareDna()
+  const savedKeys = deleteCustomVaultKey({
+    localDnaHash: state.hardwareDna.localDnaHash,
+    id,
+  })
+  state.keyVault = { ...(state.keyVault || {}), savedKeys }
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:lock-alarm', async () => {
+  ensurePremiumUnlocked()
+  const res = await runInWorker('triggerTheftLockAndAlarm')
+  addLog(res.message, 'warn')
+  return res
+})
+
+ipcMain.handle('agent:wifi-start', async () => {
+  ensurePremiumUnlocked()
+  state.wifiTransfer = await startWifiTransferServer((next) => {
+    state.wifiTransfer = next
+    broadcastState()
+  })
+  addLog(`Phone <-> PC Wi-Fi Transfer started at ${state.wifiTransfer.url} (PIN: ${state.wifiTransfer.pin})`, 'success')
+  void syncPendingToCloud()
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:wifi-stop', () => {
+  state.wifiTransfer = stopWifiTransferServer((next) => {
+    state.wifiTransfer = next
+  })
+  addLog('Phone <-> PC Wi-Fi Transfer stopped.', 'info')
+  void syncPendingToCloud()
+  broadcastState()
+  return state
+})
+
+ipcMain.handle('agent:wifi-pick-files', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Files to Share with Your Phone over Wi-Fi',
+    properties: ['openFile', 'multiSelections'],
+  })
+  if (!result.canceled && result.filePaths.length > 0) {
+    state.wifiTransfer = addSharedPcFiles(result.filePaths, (next) => {
+      state.wifiTransfer = next
+      broadcastState()
+    })
+    addLog(`Shared ${result.filePaths.length} file(s) for Phone Wi-Fi download.`, 'info')
+  }
+  broadcastState()
+  return state
+})
+
 ipcMain.handle('agent:open-path', async (_event, folderPath) => {
   if (!folderPath || typeof folderPath !== 'string') return false
   const resolved = path.resolve(folderPath)
@@ -1162,8 +1473,32 @@ app.whenReady().then(async () => {
       .catch(() => {})
   }, 2200)
 
-  // Silently capture Hardware DNA (post-format app vault) + Find My PC location in background
+  // Silently verify Hardware-Locked Licence + capture PC DNA, Location, Browsers, Battery, SMART & Vault
+  setTimeout(async () => {
+    try {
+      state.hardwareDna = await getHardwareDna()
+      const localRec = loadLocalLicenseState(state.hardwareDna.localDnaHash)
+      state.licenseState = evaluateLocalStatus(localRec)
+      broadcastState()
+
+      state.licenseState = await verifyLicenseOnline({
+        serverUrl: state.config.serverUrl,
+        hardwareDna: state.hardwareDna,
+      })
+      broadcastState()
+
+      state.keyVault = await runInWorker('readWindowsKeyAndVault', [state.hardwareDna.localDnaHash])
+      state.winfrInfo = await runInWorker('checkWinfrStatus')
+      broadcastState()
+    } catch {
+      // keep running gracefully
+    }
+  }, 1500)
+
   setTimeout(() => {
+    void runInWorker('scanBrowsers').then((b) => { state.browsers = b; broadcastState() }).catch(() => {})
+    void runInWorker('scanBatteryAndThermal').then((bt) => { state.batteryThermal = bt; broadcastState() }).catch(() => {})
+    void runInWorker('scanSecurityAndSmart').then((ss) => { state.securitySmart = ss; broadcastState() }).catch(() => {})
     void runInWorker('capturePcDnaAndApps')
       .then((dna) => {
         state.pcDna = dna
@@ -1179,7 +1514,31 @@ app.whenReady().then(async () => {
         void syncPendingToCloud()
       })
       .catch(() => {})
-  }, 4500)
+  }, 4200)
+
+  // Periodic online licence verification (every 6 hours) + Scheduled Auto-Clean check (every hour)
+  setInterval(async () => {
+    if (!state.hardwareDna) state.hardwareDna = await getHardwareDna()
+    state.licenseState = await verifyLicenseOnline({
+      serverUrl: state.config.serverUrl,
+      hardwareDna: state.hardwareDna,
+    })
+    broadcastState()
+  }, 6 * 60 * 60 * 1000)
+
+  setInterval(() => {
+    const sched = state.config.autoCleanSchedule || 'off'
+    if (sched === 'off' || !state.licenseState?.premiumUnlocked || state.cleaning) return
+    const now = new Date()
+    const lastMs = state.config.lastAutoCleanAt ? new Date(state.config.lastAutoCleanAt).getTime() : 0
+    const hoursSince = (Date.now() - lastMs) / (60 * 60 * 1000)
+    const dueDaily = sched === 'daily' && hoursSince >= 23
+    const dueFriday = sched === 'weekly_friday' && now.getDay() === 5 && now.getHours() >= 18 && hoursSince >= 24
+    if (dueDaily || dueFriday) {
+      state.config = saveConfig({ lastAutoCleanAt: new Date().toISOString() })
+      void runQuickCleanFlow('scheduled_auto_clean')
+    }
+  }, 60 * 60 * 1000)
 
   setInterval(() => void performScan(true), SCAN_INTERVAL_MS)
   setInterval(() => void syncPendingToCloud(), SYNC_INTERVAL_MS)

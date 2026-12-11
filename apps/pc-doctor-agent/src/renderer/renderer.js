@@ -98,9 +98,68 @@ const els = {
   dnaNetText: document.getElementById('dnaNetText'),
   dnaAppsCountText: document.getElementById('dnaAppsCountText'),
   dnaAppsList: document.getElementById('dnaAppsList'),
+  licenseBanner: document.getElementById('licenseBanner'),
+  licenseBannerTitle: document.getElementById('licenseBannerTitle'),
+  licenseBannerSub: document.getElementById('licenseBannerSub'),
+  openActivateBtn: document.getElementById('openActivateBtn'),
+  cpuGuardBanner: document.getElementById('cpuGuardBanner'),
+  cpuGuardTitle: document.getElementById('cpuGuardTitle'),
+  cpuGuardSub: document.getElementById('cpuGuardSub'),
+  cpuGuardFixBtn: document.getElementById('cpuGuardFixBtn'),
+  preExamModeBtn: document.getElementById('preExamModeBtn'),
+  toolsPreExamBtn: document.getElementById('toolsPreExamBtn'),
+  restoreStartupBtn: document.getElementById('restoreStartupBtn'),
+  refreshToolsBtn: document.getElementById('refreshToolsBtn'),
+  browserTotalBadge: document.getElementById('browserTotalBadge'),
+  browserList: document.getElementById('browserList'),
+  batteryRiskBadge: document.getElementById('batteryRiskBadge'),
+  batteryRiskAlert: document.getElementById('batteryRiskAlert'),
+  battChargeText: document.getElementById('battChargeText'),
+  battWearText: document.getElementById('battWearText'),
+  battCapText: document.getElementById('battCapText'),
+  battTempText: document.getElementById('battTempText'),
+  smartHealthBadge: document.getElementById('smartHealthBadge'),
+  smartStatusText: document.getElementById('smartStatusText'),
+  smartPredictText: document.getElementById('smartPredictText'),
+  defenderText: document.getElementById('defenderText'),
+  firewallText: document.getElementById('firewallText'),
+  scanUpdatesAppsBtn: document.getElementById('scanUpdatesAppsBtn'),
+  upgradeAllAppsBtn: document.getElementById('upgradeAllAppsBtn'),
+  outdatedAppsList: document.getElementById('outdatedAppsList'),
+  autoCleanSelect: document.getElementById('autoCleanSelect'),
+  startWifiBtn: document.getElementById('startWifiBtn'),
+  stopWifiBtn: document.getElementById('stopWifiBtn'),
+  wifiStatusPill: document.getElementById('wifiStatusPill'),
+  wifiActiveBox: document.getElementById('wifiActiveBox'),
+  wifiQrImg: document.getElementById('wifiQrImg'),
+  wifiUrlText: document.getElementById('wifiUrlText'),
+  wifiPinText: document.getElementById('wifiPinText'),
+  pickShareFilesBtn: document.getElementById('pickShareFilesBtn'),
+  openReceivedDirBtn: document.getElementById('openReceivedDirBtn'),
+  wifiSharedList: document.getElementById('wifiSharedList'),
+  wifiReceivedList: document.getElementById('wifiReceivedList'),
+  testLockAlarmBtn: document.getElementById('testLockAlarmBtn'),
+  winfrWarnText: document.getElementById('winfrWarnText'),
+  launchWinfrBtn: document.getElementById('launchWinfrBtn'),
+  runEmergencyBackupBtn: document.getElementById('runEmergencyBackupBtn'),
+  backupResultText: document.getElementById('backupResultText'),
+  winOemKeyText: document.getElementById('winOemKeyText'),
+  vaultNameInput: document.getElementById('vaultNameInput'),
+  vaultKeyInput: document.getElementById('vaultKeyInput'),
+  saveVaultKeyBtn: document.getElementById('saveVaultKeyBtn'),
+  vaultKeysList: document.getElementById('vaultKeysList'),
+  activateModal: document.getElementById('activateModal'),
+  closeActivateModalBtn: document.getElementById('closeActivateModalBtn'),
+  licenseCodeInput: document.getElementById('licenseCodeInput'),
+  licenseErrorBox: document.getElementById('licenseErrorBox'),
+  licenseSuccessBox: document.getElementById('licenseSuccessBox'),
+  submitLicenseBtn: document.getElementById('submitLicenseBtn'),
+  buyOnlineBtn: document.getElementById('buyOnlineBtn'),
+  whatsappReceiptBtn: document.getElementById('whatsappReceiptBtn'),
 }
 
 let latestMapUrl = null
+let latestWifiSaveDir = null
 
 const CIRCUMFERENCE = 2 * Math.PI * 60 // r=60 => 376.99
 let activeTab = 'overview'
@@ -723,6 +782,178 @@ function renderState(state) {
     }
   }
 
+  // v1.4.0 Licence Banner + CPU/RAM Guard Alert + New Tools Rendering
+  const lic = state.licenseState
+  if (lic && els.licenseBannerTitle) {
+    if (lic.status === 'licensed') {
+      els.licenseBannerTitle.textContent = `Lifetime Pro Active (${lic.code})`
+      els.licenseBannerSub.textContent = `Hardware-locked to this PC • Offline grace: ${lic.graceDaysLeft ?? 14} days`
+      els.openActivateBtn.textContent = 'Licence Info'
+    } else if (lic.status === 'trial') {
+      els.licenseBannerTitle.textContent = `Free Trial: ${lic.daysLeft ?? 14} Day(s) Remaining`
+      els.licenseBannerSub.textContent = 'One-time ₦4,000 Lifetime Licence — Paystack or transfer to 0138909032'
+      els.openActivateBtn.textContent = 'Activate Key'
+    } else {
+      els.licenseBannerTitle.textContent = 'Trial Expired — Activation Required (₦4,000 One-Time)'
+      els.licenseBannerSub.textContent = lic.message || 'Enter your Sovira activation key to unlock all Pro features.'
+      els.openActivateBtn.textContent = 'Unlock Now'
+    }
+  }
+
+  const guard = state.cpuGuardAlert
+  if (els.cpuGuardBanner) {
+    if (guard) {
+      els.cpuGuardBanner.classList.remove('hidden')
+      els.cpuGuardTitle.textContent = `CPU/RAM Guard Alert (${guard.durationMin}+ mins above 85%)`
+      els.cpuGuardSub.textContent = `CPU ${guard.cpuPercent}% • RAM ${guard.ramPercent}% • Top hog: ${guard.topHogName} (${fmtSize(guard.topHogMb)})`
+    } else {
+      els.cpuGuardBanner.classList.add('hidden')
+    }
+  }
+
+  // Browser Saver
+  if (state.browsers && els.browserList) {
+    els.browserTotalBadge.textContent = fmtSize(state.browsers.totalMb)
+    const blist = state.browsers.browsers || []
+    els.browserList.innerHTML = blist.length
+      ? blist
+          .map(
+            (b) => `
+          <div class="history-row">
+            <div class="item-text-col">
+              <div class="item-title">${escapeHtml(b.name)}</div>
+              <div class="item-sub">${b.processCount} tabs/processes running</div>
+            </div>
+            <span class="item-size">${fmtSize(b.memoryMb)}</span>
+            <button type="button" class="btn-outline-sm" data-browser-restart="${escapeHtml(b.processName)}" data-browser-exe="${escapeHtml(b.exePath || '')}">Restart Cleanly</button>
+            <button type="button" class="btn-outline-sm" data-browser-close="${escapeHtml(b.processName)}">Close</button>
+          </div>`
+          )
+          .join('')
+      : '<div class="empty-note">No heavy Chrome/Edge/Brave/Firefox processes currently running.</div>'
+  }
+
+  // Heat & Battery Health
+  if (state.batteryThermal && els.battChargeText) {
+    const bt = state.batteryThermal
+    els.battChargeText.textContent = bt.hasBattery
+      ? `${bt.chargePercent ?? '--'}% (${bt.isCharging ? 'Charging' : 'On Battery'})`
+      : 'Desktop / AC Power'
+    els.battWearText.textContent =
+      bt.wearPercent !== null && bt.wearPercent !== undefined
+        ? `${bt.wearPercent}% wear (${100 - bt.wearPercent}% health)`
+        : 'N/A'
+    els.battCapText.textContent =
+      bt.designCapacityMwh && bt.fullChargeCapacityMwh
+        ? `${bt.fullChargeCapacityMwh.toLocaleString()} / ${bt.designCapacityMwh.toLocaleString()} mWh`
+        : 'N/A'
+    els.battTempText.textContent =
+      bt.cpuTempC !== null && bt.cpuTempC !== undefined ? `${bt.cpuTempC} °C` : 'Sensor not exposed'
+    els.batteryRiskBadge.textContent = bt.shutdownRisk ? 'Shutdown Risk!' : 'Normal'
+    els.batteryRiskBadge.className = `pill ${bt.shutdownRisk ? 'pill-amber' : 'pill-online'}`
+    if (bt.shutdownRisk && bt.riskReason) {
+      els.batteryRiskAlert.textContent = bt.riskReason
+      els.batteryRiskAlert.classList.remove('hidden')
+    } else {
+      els.batteryRiskAlert.classList.add('hidden')
+    }
+  }
+
+  // SMART Disk & Security
+  if (state.securitySmart && els.smartStatusText) {
+    const ss = state.securitySmart
+    els.smartStatusText.textContent = ss.diskHealthStatus || 'Healthy'
+    els.smartPredictText.textContent = ss.smartPredictFailure ? 'WARNING: Backup Disk Now!' : 'No failure predicted'
+    els.defenderText.textContent =
+      ss.defenderRealtimeEnabled === true
+        ? 'Real-Time Protection Active'
+        : ss.defenderRealtimeEnabled === false
+        ? 'Disabled (Action Recommended)'
+        : 'Managed by Windows'
+    els.firewallText.textContent =
+      ss.firewallEnabled === true ? 'Active' : ss.firewallEnabled === false ? 'Disabled' : 'Managed'
+    els.smartHealthBadge.textContent = ss.smartPredictFailure ? 'At Risk' : 'Protected'
+    els.smartHealthBadge.className = `pill ${ss.smartPredictFailure ? 'pill-amber' : 'pill-online'}`
+  }
+
+  // Outdated Apps (winget)
+  if (state.outdatedApps && els.outdatedAppsList) {
+    const olist = state.outdatedApps.apps || []
+    els.outdatedAppsList.innerHTML = olist.length
+      ? olist
+          .map(
+            (a) => `
+          <div class="history-row">
+            <div class="item-text-col">
+              <div class="item-title">${escapeHtml(a.name)}</div>
+              <div class="item-sub">${escapeHtml(a.currentVersion)} → ${escapeHtml(a.availableVersion)}</div>
+            </div>
+            <button type="button" class="btn-outline-sm" data-upgrade-id="${escapeHtml(a.id)}">Update</button>
+          </div>`
+          )
+          .join('')
+      : '<div class="empty-note">All checked Windows software is up to date!</div>'
+  }
+
+  if (els.autoCleanSelect && state.autoCleanSchedule) {
+    els.autoCleanSelect.value = state.autoCleanSchedule
+  }
+
+  // Wi-Fi Transfer
+  const wt = state.wifiTransfer
+  if (wt && els.wifiStatusPill) {
+    latestWifiSaveDir = wt.saveDir || null
+    els.wifiStatusPill.textContent = wt.running ? 'Active on Wi-Fi' : 'Stopped'
+    els.wifiStatusPill.className = `pill ${wt.running ? 'pill-online' : 'pill-neutral'}`
+    els.startWifiBtn.classList.toggle('hidden', wt.running)
+    els.stopWifiBtn.classList.toggle('hidden', !wt.running)
+    els.wifiActiveBox.classList.toggle('hidden', !wt.running)
+    if (wt.running && wt.url) {
+      els.wifiUrlText.textContent = wt.url
+      els.wifiPinText.textContent = wt.pin || '------'
+      els.wifiQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(wt.url)}`
+    }
+    els.wifiSharedList.innerHTML =
+      wt.sharedFiles && wt.sharedFiles.length
+        ? wt.sharedFiles
+            .map(
+              (f) => `<div class="history-row"><div class="item-text-col"><div class="item-title">${escapeHtml(f.name)}</div><div class="item-sub">${escapeHtml(f.path)}</div></div><span class="item-size">${fmtSize(f.sizeMb)}</span></div>`
+            )
+            .join('')
+        : '<div class="empty-note">No PC files shared yet.</div>'
+    els.wifiReceivedList.innerHTML =
+      wt.receivedFiles && wt.receivedFiles.length
+        ? wt.receivedFiles
+            .map(
+              (f) => `<div class="history-row"><div class="item-text-col"><div class="item-title">${escapeHtml(f.name)}</div><div class="item-sub">Received ${fmtTime(f.receivedAt)}</div></div><span class="item-size">${fmtSize(f.sizeMb)}</span></div>`
+            )
+            .join('')
+        : '<div class="empty-note">Files sent from your phone save automatically to Downloads\\Sovira-Transfer.</div>'
+  }
+
+  // Emergency Backup & Licence Key Vault
+  if (state.lastBackup && els.backupResultText) {
+    els.backupResultText.textContent = state.lastBackup.message
+  }
+  if (state.keyVault && els.winOemKeyText) {
+    els.winOemKeyText.textContent = state.keyVault.windowsOemKey || 'Digital Licence'
+    const vkeys = state.keyVault.savedKeys || []
+    els.vaultKeysList.innerHTML = vkeys.length
+      ? vkeys
+          .map(
+            (k) => `
+          <div class="history-row">
+            <div class="item-text-col">
+              <div class="item-title">${escapeHtml(k.softwareName)}</div>
+              <div class="item-sub" style="font-family:Consolas,monospace;">${escapeHtml(k.serialKey)}</div>
+            </div>
+            <button type="button" class="btn-outline-sm" data-vault-del="${escapeHtml(k.id)}">Remove</button>
+          </div>`
+          )
+          .join('')
+      : '<div class="empty-note">No custom software keys saved yet.</div>'
+  }
+
   // Settings & Pairing
   if (config.deviceToken) {
     els.connectedBar.classList.remove('hidden')
@@ -742,7 +973,7 @@ function renderState(state) {
 
   const updateState = state.updateState
   if (updateState) {
-    els.appVersionText.textContent = `v${updateState.currentVersion || '1.3.0'}`
+    els.appVersionText.textContent = `v${updateState.currentVersion || '1.4.0'}`
     els.updateStatusText.textContent = updateState.message || 'Automatic updates enabled'
     els.updateLastCheckedText.textContent = updateState.lastCheckedAt
       ? fmtTime(updateState.lastCheckedAt)
@@ -1018,6 +1249,188 @@ if (els.dnaAppsList) {
     if (appName) {
       await window.soviraAgent.reinstallApp(appName)
     }
+  })
+}
+
+// --- v1.4.0 Event Listeners ---
+const openActivateModal = () => {
+  els.licenseErrorBox.classList.add('hidden')
+  els.licenseSuccessBox.classList.add('hidden')
+  els.activateModal.classList.remove('hidden')
+}
+
+if (els.openActivateBtn) els.openActivateBtn.addEventListener('click', openActivateModal)
+if (els.closeActivateModalBtn) {
+  els.closeActivateModalBtn.addEventListener('click', () => els.activateModal.classList.add('hidden'))
+}
+
+if (els.submitLicenseBtn) {
+  els.submitLicenseBtn.addEventListener('click', async () => {
+    const code = els.licenseCodeInput.value.trim()
+    els.licenseErrorBox.classList.add('hidden')
+    els.licenseSuccessBox.classList.add('hidden')
+    if (!code) {
+      els.licenseErrorBox.textContent = 'Enter your activation code (e.g. SOV-XXXX-XXXX-XXXX).'
+      els.licenseErrorBox.classList.remove('hidden')
+      return
+    }
+    els.submitLicenseBtn.disabled = true
+    els.submitLicenseBtn.textContent = 'Activating & Locking to PC...'
+    try {
+      const res = await window.soviraAgent.activateLicense(code)
+      els.licenseSuccessBox.textContent = res.message || 'Lifetime Pro Activated!'
+      els.licenseSuccessBox.classList.remove('hidden')
+      els.licenseCodeInput.value = ''
+      if (res.state) renderState(res.state)
+    } catch (err) {
+      els.licenseErrorBox.textContent = err.message || 'Activation failed.'
+      els.licenseErrorBox.classList.remove('hidden')
+    } finally {
+      els.submitLicenseBtn.disabled = false
+      els.submitLicenseBtn.textContent = 'Activate Lifetime Licence'
+    }
+  })
+}
+
+if (els.buyOnlineBtn) {
+  els.buyOnlineBtn.addEventListener('click', () =>
+    window.soviraAgent.openExternalUrl('https://www.sovira.com.ng/pc-doctor#pricing')
+  )
+}
+if (els.whatsappReceiptBtn) {
+  els.whatsappReceiptBtn.addEventListener('click', () =>
+    window.soviraAgent.openExternalUrl(
+      'https://wa.me/2348162337303?text=' +
+        encodeURIComponent('Hello Sovira Team, I transferred ₦4,000 to 0138909032 for Sovira PC Doctor Lifetime licence. Here is my receipt:')
+    )
+  )
+}
+
+const runGuarded = async (fn) => {
+  try {
+    const res = await fn()
+    if (res && res.state) renderState(res.state)
+    else if (res && res.config) renderState(res)
+  } catch (err) {
+    if (String(err.message || '').includes('trial has ended')) {
+      openActivateModal()
+    } else {
+      alert(err.message || 'Action failed.')
+    }
+  }
+}
+
+if (els.cpuGuardFixBtn) {
+  els.cpuGuardFixBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.boostRam()))
+}
+if (els.preExamModeBtn) {
+  els.preExamModeBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.runPreExamMode()))
+}
+if (els.toolsPreExamBtn) {
+  els.toolsPreExamBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.runPreExamMode()))
+}
+if (els.restoreStartupBtn) {
+  els.restoreStartupBtn.addEventListener('click', () => {
+    if (window.confirm('Restore all Windows startup programs to their original saved state?')) {
+      void runGuarded(() => window.soviraAgent.restoreStartupDefaults())
+    }
+  })
+}
+if (els.refreshToolsBtn) {
+  els.refreshToolsBtn.addEventListener('click', async () => {
+    renderState(await window.soviraAgent.scanBrowsers())
+    renderState(await window.soviraAgent.scanBatteryThermal())
+    renderState(await window.soviraAgent.scanSecuritySmart())
+  })
+}
+if (els.browserList) {
+  els.browserList.addEventListener('click', async (event) => {
+    const restartBtn = event.target.closest('button[data-browser-restart]')
+    if (restartBtn) {
+      const proc = restartBtn.getAttribute('data-browser-restart')
+      const exe = restartBtn.getAttribute('data-browser-exe')
+      if (window.confirm(`Restart ${proc} cleanly to free RAM? Open tabs will be restored.`)) {
+        await runGuarded(() => window.soviraAgent.restartBrowser({ processName: proc, exePath: exe, relaunch: true }))
+      }
+      return
+    }
+    const closeBtn = event.target.closest('button[data-browser-close]')
+    if (closeBtn) {
+      const proc = closeBtn.getAttribute('data-browser-close')
+      if (window.confirm(`Close ${proc} completely to free RAM? Make sure unsaved forms are saved.`)) {
+        await runGuarded(() => window.soviraAgent.restartBrowser({ processName: proc, relaunch: false }))
+      }
+    }
+  })
+}
+if (els.scanUpdatesAppsBtn) {
+  els.scanUpdatesAppsBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.scanOutdatedApps()))
+}
+if (els.upgradeAllAppsBtn) {
+  els.upgradeAllAppsBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.upgradeApp('')))
+}
+if (els.outdatedAppsList) {
+  els.outdatedAppsList.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-upgrade-id]')
+    if (!btn) return
+    void runGuarded(() => window.soviraAgent.upgradeApp(btn.getAttribute('data-upgrade-id')))
+  })
+}
+if (els.autoCleanSelect) {
+  els.autoCleanSelect.addEventListener('change', () =>
+    runGuarded(() => window.soviraAgent.setAutoCleanSchedule(els.autoCleanSelect.value))
+  )
+}
+if (els.startWifiBtn) {
+  els.startWifiBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.startWifiTransfer()))
+}
+if (els.stopWifiBtn) {
+  els.stopWifiBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.stopWifiTransfer()))
+}
+if (els.pickShareFilesBtn) {
+  els.pickShareFilesBtn.addEventListener('click', () => runGuarded(() => window.soviraAgent.pickFilesToShare()))
+}
+if (els.openReceivedDirBtn) {
+  els.openReceivedDirBtn.addEventListener('click', () => {
+    if (latestWifiSaveDir) void window.soviraAgent.openPath(latestWifiSaveDir)
+  })
+}
+if (els.testLockAlarmBtn) {
+  els.testLockAlarmBtn.addEventListener('click', () => {
+    if (window.confirm('Lock your Windows screen and sound the theft alarm now?')) {
+      void runGuarded(() => window.soviraAgent.triggerLockAlarm())
+    }
+  })
+}
+if (els.launchWinfrBtn) {
+  els.launchWinfrBtn.addEventListener('click', () => {
+    if (window.confirm('Launch Microsoft Windows File Recovery (winfr) to scan C: and restore to Desktop\\Sovira-Deep-Recovered?')) {
+      void runGuarded(() => window.soviraAgent.launchWinfr({ sourceDrive: 'C:' }))
+    }
+  })
+}
+if (els.runEmergencyBackupBtn) {
+  els.runEmergencyBackupBtn.addEventListener('click', () => {
+    if (window.confirm('Back up your Documents and Desktop folders to Sovira-Emergency-Backup?')) {
+      void runGuarded(() => window.soviraAgent.runEmergencyBackup({ folders: ['Documents', 'Desktop'] }))
+    }
+  })
+}
+if (els.saveVaultKeyBtn) {
+  els.saveVaultKeyBtn.addEventListener('click', async () => {
+    const softwareName = els.vaultNameInput.value.trim()
+    const serialKey = els.vaultKeyInput.value.trim()
+    if (!softwareName || !serialKey) return
+    await runGuarded(() => window.soviraAgent.saveVaultKey({ softwareName, serialKey }))
+    els.vaultNameInput.value = ''
+    els.vaultKeyInput.value = ''
+  })
+}
+if (els.vaultKeysList) {
+  els.vaultKeysList.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-vault-del]')
+    if (!btn) return
+    void runGuarded(() => window.soviraAgent.deleteVaultKey(btn.getAttribute('data-vault-del')))
   })
 }
 

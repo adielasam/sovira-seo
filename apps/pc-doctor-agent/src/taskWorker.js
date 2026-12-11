@@ -15,6 +15,17 @@ const {
   capturePcDnaAndApps,
   locatePc,
 } = require('./recoveryAndTracking')
+const {
+  scanBrowsers,
+  restartBrowserCleanly,
+  scanBatteryAndThermal,
+  scanSecurityAndSmart,
+  checkWinfrStatus,
+  runEmergencyBackup,
+  readWindowsKeyAndVault,
+  scanOutdatedApps,
+  triggerTheftLockAndAlarm,
+} = require('./premiumTools')
 
 async function run() {
   const { task, args = [] } = workerData || {}
@@ -59,6 +70,33 @@ async function run() {
       break
     case 'locatePc':
       result = await locatePc(...args)
+      break
+    case 'scanBrowsers':
+      result = await scanBrowsers(...args)
+      break
+    case 'restartBrowserCleanly':
+      result = await restartBrowserCleanly(...args)
+      break
+    case 'scanBatteryAndThermal':
+      result = await scanBatteryAndThermal(...args)
+      break
+    case 'scanSecurityAndSmart':
+      result = await scanSecurityAndSmart(...args)
+      break
+    case 'checkWinfrStatus':
+      result = await checkWinfrStatus(...args)
+      break
+    case 'runEmergencyBackup':
+      result = await runEmergencyBackup(...args)
+      break
+    case 'readWindowsKeyAndVault':
+      result = await readWindowsKeyAndVault(...args)
+      break
+    case 'scanOutdatedApps':
+      result = await scanOutdatedApps(...args)
+      break
+    case 'triggerTheftLockAndAlarm':
+      result = await triggerTheftLockAndAlarm(...args)
       break
     default:
       throw new Error(`Unknown worker task: ${task}`)

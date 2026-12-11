@@ -79,6 +79,24 @@
             <span>Space-Consuming Apps</span>
             <span id="navAppsBadge" class="nav-pill hidden">0</span>
           </button>
+          <button type="button" class="nav-item" data-tab="tools">
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+              </svg>
+            </span>
+            <span>Boost, Battery &amp; Security</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="transfer">
+            <span class="nav-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                <circle cx="12" cy="20" r="1"/>
+              </svg>
+            </span>
+            <span>Wi-Fi File Transfer</span>
+          </button>
           <button type="button" class="nav-item" data-tab="recovery">
             <span class="nav-icon">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -126,6 +144,30 @@
 
       <!-- Main Fluent Workspace -->
       <main class="main-content">
+        <!-- Licence Trial / Pro Banner -->
+        <div id="licenseBanner" class="banner banner-license">
+          <div class="banner-left">
+            <span class="impact-icon" id="licenseBadgeIcon">★</span>
+            <div>
+              <strong id="licenseBannerTitle">14-Day Free Trial Active</strong>
+              <div id="licenseBannerSub" class="muted-sm">One-time ₦4,000 per PC — Paystack or transfer to 0138909032</div>
+            </div>
+          </div>
+          <button id="openActivateBtn" type="button" class="btn btn-primary">Activate Key</button>
+        </div>
+
+        <!-- CPU / RAM Guard 2-Minute Alert Banner -->
+        <div id="cpuGuardBanner" class="banner banner-offline hidden">
+          <div class="banner-left">
+            <span class="banner-dot"></span>
+            <div>
+              <strong id="cpuGuardTitle">High CPU / RAM Detected (2+ mins)</strong>
+              <div id="cpuGuardSub" class="muted-xs"></div>
+            </div>
+          </div>
+          <button id="cpuGuardFixBtn" type="button" class="btn btn-teal">Boost Now</button>
+        </div>
+
         <!-- Offline-First Non-Blocking Banner -->
         <div id="offlineBanner" class="banner banner-offline hidden">
           <div class="banner-left">
@@ -176,6 +218,7 @@
               <button id="boostRamBtn" type="button" class="btn btn-teal">Boost RAM</button>
               <button id="cleanJunkBtn" type="button" class="btn btn-emerald">Clean Junk</button>
               <button id="quickDeepCleanBtn" type="button" class="btn btn-indigo">Deep Clean</button>
+              <button id="preExamModeBtn" type="button" class="btn-outline-sm">Pre-Exam Lab Mode</button>
             </div>
           </div>
 
@@ -271,7 +314,10 @@
                 <span class="section-title">Windows Startup Programs</span>
                 <p class="muted-xs">Disable unnecessary apps from auto-launching when Windows starts.</p>
               </div>
-              <span id="startupCount" class="pill pill-neutral">0 apps</span>
+              <div class="head-actions">
+                <button id="restoreStartupBtn" type="button" class="btn-outline-sm">Restore Defaults</button>
+                <span id="startupCount" class="pill pill-neutral">0 apps</span>
+              </div>
             </div>
             <div id="startupList" class="startup-list"></div>
           </div>
@@ -391,6 +437,153 @@
           </div>
         </section>
 
+        <!-- VIEW 5A: BOOST, BROWSER SAVER, BATTERY, SMART & UPDATER -->
+        <section id="tab-tools" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Browser Saver, Battery, Security &amp; Updater</h2>
+              <p class="muted-sm">Tame Chrome/Edge memory hogs, check laptop battery wear &amp; heat, verify SMART disk health, and update apps in 1 click.</p>
+            </div>
+            <div class="head-actions">
+              <button id="refreshToolsBtn" type="button" class="btn btn-primary">Refresh Diagnostics</button>
+              <button id="toolsPreExamBtn" type="button" class="btn btn-indigo">Pre-Exam Lab Mode</button>
+            </div>
+          </div>
+
+          <!-- Browser Saver -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Browser Saver (Chrome / Edge / Brave / Firefox)</span>
+                <p class="muted-xs">Safely close or restart memory-hungry browser sessions to free gigabytes of RAM immediately.</p>
+              </div>
+              <span id="browserTotalBadge" class="pill pill-amber">0 MB</span>
+            </div>
+            <div id="browserList" class="check-list">
+              <div class="empty-note">Scanning open browsers...</div>
+            </div>
+          </div>
+
+          <!-- Heat & Battery Health -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Heat &amp; Battery Health (powercfg /batteryreport)</span>
+                <p class="muted-xs">Monitors battery wear %, charge capacity, temperature, and sudden-shutdown risk.</p>
+              </div>
+              <span id="batteryRiskBadge" class="pill pill-online">Normal</span>
+            </div>
+            <div id="batteryRiskAlert" class="issues-box hidden"></div>
+            <div class="kv-grid" style="margin-top: 10px;">
+              <div><span class="muted-xs">Power &amp; Charge</span><strong id="battChargeText">--</strong></div>
+              <div><span class="muted-xs">Battery Wear %</span><strong id="battWearText">--</strong></div>
+              <div><span class="muted-xs">Design vs Full Capacity</span><strong id="battCapText">--</strong></div>
+              <div><span class="muted-xs">CPU / Thermal Temp</span><strong id="battTempText">--</strong></div>
+            </div>
+          </div>
+
+          <!-- SMART Disk Predictor & Windows Security -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">SMART Disk Predictor &amp; Windows Security</span>
+                <p class="muted-xs">Checks physical disk failure prediction, Windows Defender real-time protection, and Firewall.</p>
+              </div>
+              <span id="smartHealthBadge" class="pill pill-online">Checking...</span>
+            </div>
+            <div class="kv-grid" style="margin-top: 10px;">
+              <div><span class="muted-xs">Disk SMART Status</span><strong id="smartStatusText">--</strong></div>
+              <div><span class="muted-xs">Failure Prediction</span><strong id="smartPredictText">--</strong></div>
+              <div><span class="muted-xs">Windows Defender</span><strong id="defenderText">--</strong></div>
+              <div><span class="muted-xs">Windows Firewall</span><strong id="firewallText">--</strong></div>
+            </div>
+          </div>
+
+          <!-- 1-Click Software Updater (winget) -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">1-Click Software Updater (Windows winget)</span>
+                <p class="muted-xs">Find and update outdated Windows apps in one click to patch security holes.</p>
+              </div>
+              <div class="head-actions">
+                <button id="scanUpdatesAppsBtn" type="button" class="btn-outline-sm">Scan Outdated Apps</button>
+                <button id="upgradeAllAppsBtn" type="button" class="btn btn-emerald">Update All</button>
+              </div>
+            </div>
+            <div id="outdatedAppsList" class="check-list" style="margin-top: 10px;">
+              <div class="empty-note">Click "Scan Outdated Apps" to check for available software updates.</div>
+            </div>
+          </div>
+
+          <!-- Scheduled Auto-Clean -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Scheduled Auto-Clean</span>
+                <p class="muted-xs">Automatically clean temp files and caches in the background without interrupting work.</p>
+              </div>
+              <select id="autoCleanSelect" class="select-input">
+                <option value="off">Off (Manual Only)</option>
+                <option value="daily">Daily Auto-Clean</option>
+                <option value="weekly_friday">Weekly (Fridays 6:00 PM — Pre-Exam)</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5B: OFFLINE PHONE <-> PC WI-FI FILE TRANSFER -->
+        <section id="tab-transfer" class="tab-panel hidden">
+          <div class="page-head">
+            <div>
+              <h2>Phone ↔ PC Wi-Fi File Transfer</h2>
+              <p class="muted-sm">Transfer photos, videos &amp; documents offline over the same Wi-Fi — 20× faster than Bluetooth with chunked resume.</p>
+            </div>
+            <div class="head-actions">
+              <button id="startWifiBtn" type="button" class="btn btn-primary">Start Wi-Fi Transfer</button>
+              <button id="stopWifiBtn" type="button" class="btn-outline-sm hidden">Stop Server</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Local Wi-Fi Connection</span>
+                <p class="muted-xs">Connect your iPhone or Android to the same Wi-Fi or hotspot, then scan the QR code or open the link.</p>
+              </div>
+              <span id="wifiStatusPill" class="pill pill-neutral">Stopped</span>
+            </div>
+
+            <div id="wifiActiveBox" class="wifi-active-box hidden">
+              <div class="wifi-qr-col">
+                <img id="wifiQrImg" alt="Wi-Fi Transfer QR" class="wifi-qr" />
+              </div>
+              <div class="wifi-meta-col">
+                <div><span class="muted-xs">Open on iPhone / Android Safari or Chrome</span><strong id="wifiUrlText" class="mono-url">--</strong></div>
+                <div style="margin-top: 8px;"><span class="muted-xs">6-Digit Pairing PIN</span><strong id="wifiPinText" class="pin-big">------</strong></div>
+                <div class="head-actions" style="margin-top: 12px;">
+                  <button id="pickShareFilesBtn" type="button" class="btn btn-emerald">Share PC Files to Phone</button>
+                  <button id="openReceivedDirBtn" type="button" class="btn-outline-sm">Open Received Folder</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="section-title">Files Shared From PC → Phone</span>
+            <div id="wifiSharedList" class="check-list" style="margin-top: 8px;">
+              <div class="empty-note">Start Wi-Fi Transfer and click "Share PC Files to Phone" to send files to your phone.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="section-title">Files Received From Phone → PC</span>
+            <div id="wifiReceivedList" class="check-list" style="margin-top: 8px;">
+              <div class="empty-note">Files sent from your phone save automatically to Downloads\Sovira-Transfer.</div>
+            </div>
+          </div>
+        </section>
+
         <!-- VIEW 5: RECOVERY & FIND MY PC TRACKER -->
         <section id="tab-recovery" class="tab-panel hidden">
           <div class="page-head">
@@ -401,6 +594,7 @@
             <div class="head-actions">
               <button id="locatePcBtn" type="button" class="btn btn-primary">Locate PC Now</button>
               <button id="scanDeletedBtn" type="button" class="btn btn-emerald">Scan Deleted Files</button>
+              <button id="testLockAlarmBtn" type="button" class="btn-outline-sm">Lock &amp; Alarm</button>
             </div>
           </div>
 
@@ -432,6 +626,50 @@
             </div>
             <div id="deletedFilesList" class="check-list">
               <div class="empty-note">Click "Scan Deleted Files" above to find recoverable files on this PC.</div>
+            </div>
+          </div>
+
+          <!-- Deep Undelete (Microsoft winfr) + Pre-Format Emergency Vault -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Deep Undelete (Microsoft winfr NTFS Scan)</span>
+                <p id="winfrWarnText" class="muted-xs">Scans unallocated NTFS disk sectors for permanently deleted files. Overwritten sectors or full zero-fill formats cannot be recovered by any software.</p>
+              </div>
+              <button id="launchWinfrBtn" type="button" class="btn btn-indigo">Run Deep Undelete</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Pre-Format Emergency Backup Vault</span>
+                <p class="muted-xs">Back up your Documents, Desktop &amp; Pictures before formatting Windows.</p>
+              </div>
+              <button id="runEmergencyBackupBtn" type="button" class="btn btn-emerald">Backup Important Folders</button>
+            </div>
+            <div id="backupResultText" class="muted-xs" style="margin-top: 8px;">Saves safely to your Sovira-Emergency-Backup folder (up to 2 GB quick snapshot).</div>
+          </div>
+
+          <!-- Encrypted Licence Key Vault (Tied to Hardware DNA) -->
+          <div class="card">
+            <div class="row-between">
+              <div>
+                <span class="section-title">Encrypted Licence Key Vault (Hardware DNA Bound)</span>
+                <p class="muted-xs">Stores your Windows key &amp; paid software serials encrypted (AES-256-GCM) so you never lose keys when formatting.</p>
+              </div>
+            </div>
+            <div class="kv-grid" style="margin-top: 8px;">
+              <div><span class="muted-xs">Windows Product Key</span><strong id="winOemKeyText">Checking...</strong></div>
+              <div><span class="muted-xs">Vault Encryption</span><strong>AES-256-GCM (Hardware DNA)</strong></div>
+            </div>
+            <div class="vault-form">
+              <input id="vaultNameInput" type="text" placeholder="Software name (e.g. CorelDRAW, Office)" class="text-input" />
+              <input id="vaultKeyInput" type="text" placeholder="Product / Serial Key" class="text-input" />
+              <button id="saveVaultKeyBtn" type="button" class="btn btn-primary">Save Key</button>
+            </div>
+            <div id="vaultKeysList" class="check-list" style="margin-top: 10px;">
+              <div class="empty-note">No custom software keys saved yet.</div>
             </div>
           </div>
 
@@ -544,6 +782,48 @@
           </div>
         </section>
       </main>
+    </div>
+
+    <!-- ACTIVATION / ONE-TIME LICENCE MODAL -->
+    <div id="activateModal" class="modal-overlay hidden">
+      <div class="modal-box">
+        <div class="row-between">
+          <h3>Activate Sovira PC Doctor (Lifetime Pro)</h3>
+          <button id="closeActivateModalBtn" type="button" class="btn-ghost-sm">Close</button>
+        </div>
+        <p class="muted-sm" style="margin-top: 6px;">
+          One-time <strong>₦4,000 per PC</strong> — locked securely to this PC’s Hardware DNA. Even if you format Windows, your licence restores free.
+        </p>
+
+        <label class="field-label" for="licenseCodeInput">Enter Your Activation Code</label>
+        <input
+          id="licenseCodeInput"
+          type="text"
+          placeholder="SOV-XXXX-XXXX-XXXX"
+          class="code-input"
+        />
+
+        <div id="licenseErrorBox" class="error-box hidden"></div>
+        <div id="licenseSuccessBox" class="success-box hidden"></div>
+
+        <button id="submitLicenseBtn" type="button" class="btn btn-primary btn-full">
+          Activate Lifetime Licence
+        </button>
+
+        <div class="manual-pay-box">
+          <strong>Need an Activation Code? (₦4,000 One-Time)</strong>
+          <p class="muted-xs" style="margin-top: 4px;">
+            <strong>Option 1 (Instant):</strong> Pay online via Paystack at <code>sovira.com.ng/pc-doctor</code>
+          </p>
+          <p class="muted-xs" style="margin-top: 4px;">
+            <strong>Option 2 (Bank Transfer):</strong> Transfer <strong>₦4,000</strong> to Account <strong>0138909032</strong> and WhatsApp your receipt to <strong>+234 816 233 7303</strong>.
+          </p>
+          <div class="head-actions" style="margin-top: 10px;">
+            <button id="buyOnlineBtn" type="button" class="btn btn-emerald">Pay ₦4,000 Online</button>
+            <button id="whatsappReceiptBtn" type="button" class="btn-outline-sm">WhatsApp Receipt</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <script src="./renderer.js"></script>

@@ -32,6 +32,11 @@ import {
   MapPin,
   ExternalLink,
   Fingerprint,
+  Lock,
+  BatteryCharging,
+  ShieldAlert,
+  Wifi,
+  Zap,
 } from 'lucide-react'
 import {
   HealthRing,
@@ -99,6 +104,7 @@ export default function PcDoctorDashboard() {
   // Detail action state
   const [sendingCmd, setSendingCmd] = useState<'scan' | 'clean_junk' | 'restart' | null>(null)
   const [confirmRestart, setConfirmRestart] = useState(false)
+  const [confirmTheftLock, setConfirmTheftLock] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [showStartupApps, setShowStartupApps] = useState(false)
   const [actionFeedback, setActionFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -257,6 +263,10 @@ export default function PcDoctorDashboard() {
         scan:
           payload?.mode === 'locate_pc'
             ? 'Find My PC ping sent — live coordinates will update in seconds.'
+            : payload?.mode === 'lock_and_alarm'
+            ? 'Remote Theft Lock & Alarm sent — Windows screen will lock and sound alarm!'
+            : payload?.mode === 'pre_exam_lab_mode'
+            ? 'Pre-Exam Lab Mode queued — boosting RAM, cleaning junk, and verifying security!'
             : payload?.mode === 'deep_storage'
             ? 'Deep Storage & Duplicate scan queued — results will appear below in a few seconds.'
             : 'Scan Now queued — Windows agent will report fresh health in seconds.',
@@ -276,6 +286,7 @@ export default function PcDoctorDashboard() {
     } finally {
       setSendingCmd(null)
       setConfirmRestart(false)
+      setConfirmTheftLock(false)
     }
   }
 
@@ -457,6 +468,14 @@ export default function PcDoctorDashboard() {
           </div>
 
           <div className="flex items-center gap-2">
+            {user.email?.toLowerCase() === 'adielasam2015@gmail.com' && (
+              <a
+                href="/pc-doctor-app/admin"
+                className="px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-extrabold text-amber-300 hover:bg-amber-500/25"
+              >
+                Admin Keys
+              </a>
+            )}
             <button
               type="button"
               onClick={() => loadPcs(false)}
@@ -624,12 +643,34 @@ export default function PcDoctorDashboard() {
               <button
                 type="button"
                 disabled={sendingCmd !== null}
-                onClick={() => setConfirmRestart(true)}
-                className="w-full min-h-[64px] rounded-2xl bg-rose-600/15 hover:bg-rose-600/25 border-2 border-rose-500/50 active:scale-[0.98] disabled:opacity-60 text-rose-300 font-extrabold text-lg flex items-center justify-center gap-3 transition-all cursor-pointer"
+                onClick={() => sendCommand(selectedPc.id, 'scan', { mode: 'pre_exam_lab_mode' })}
+                className="w-full min-h-[58px] rounded-2xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 active:scale-[0.98] disabled:opacity-60 text-indigo-200 font-extrabold text-base flex items-center justify-center gap-2.5 transition-all cursor-pointer"
               >
-                <Power className="w-6 h-6" />
-                Restart PC
+                <Zap className="w-5 h-5" />
+                Pre-Exam Lab Mode (Boost + Clean + Check)
               </button>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={sendingCmd !== null}
+                  onClick={() => setConfirmTheftLock(true)}
+                  className="min-h-[58px] rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 active:scale-[0.98] disabled:opacity-60 text-amber-200 font-extrabold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Lock className="w-4 h-4" />
+                  Lock &amp; Alarm
+                </button>
+
+                <button
+                  type="button"
+                  disabled={sendingCmd !== null}
+                  onClick={() => setConfirmRestart(true)}
+                  className="min-h-[58px] rounded-2xl bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/50 active:scale-[0.98] disabled:opacity-60 text-rose-300 font-extrabold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <Power className="w-4 h-4" />
+                  Restart PC
+                </button>
+              </div>
             </div>
 
             {/* FIND MY PC — ANTI-THEFT LOCATION & HARDWARE DNA CARD */}
@@ -692,6 +733,67 @@ export default function PcDoctorDashboard() {
                     <ExternalLink className="w-4 h-4" />
                     Open Live Location on Google Maps
                   </a>
+                )}
+
+                {selectedPc.metrics?.wifiTransfer?.running && selectedPc.metrics.wifiTransfer.url && (
+                  <div className="pt-3 border-t border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-emerald-300">
+                        <Wifi className="w-4 h-4" /> Wi-Fi File Transfer Active
+                      </span>
+                      <span className="font-mono font-bold text-cyan-300">
+                        PIN: {selectedPc.metrics.wifiTransfer.pin}
+                      </span>
+                    </div>
+                    <a
+                      href={selectedPc.metrics.wifiTransfer.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[44px] rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center justify-center gap-2"
+                    >
+                      Open Phone ↔ PC Transfer ({selectedPc.metrics.wifiTransfer.url})
+                    </a>
+                  </div>
+                )}
+
+                {(selectedPc.metrics?.batteryThermal || selectedPc.metrics?.securitySmart) && (
+                  <div className="pt-3 border-t border-slate-800 grid grid-cols-2 gap-2.5 text-xs">
+                    {selectedPc.metrics?.batteryThermal && (
+                      <div className="rounded-xl bg-slate-950 border border-slate-800 p-3">
+                        <div className="text-slate-400 flex items-center gap-1.5 font-semibold">
+                          <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" /> Battery &amp; Heat
+                        </div>
+                        <div className="text-white font-bold mt-1">
+                          {selectedPc.metrics.batteryThermal.hasBattery
+                            ? `${selectedPc.metrics.batteryThermal.chargePercent ?? '--'}% • Wear ${
+                                selectedPc.metrics.batteryThermal.wearPercent ?? '--'
+                              }%`
+                            : 'Desktop AC Power'}
+                        </div>
+                        {selectedPc.metrics.batteryThermal.cpuTempC != null && (
+                          <div className="text-[11px] text-slate-400">
+                            Temp: {selectedPc.metrics.batteryThermal.cpuTempC}°C
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {selectedPc.metrics?.securitySmart && (
+                      <div className="rounded-xl bg-slate-950 border border-slate-800 p-3">
+                        <div className="text-slate-400 flex items-center gap-1.5 font-semibold">
+                          <ShieldAlert className="w-3.5 h-3.5 text-blue-400" /> Disk &amp; Security
+                        </div>
+                        <div className="text-white font-bold mt-1">
+                          SMART: {selectedPc.metrics.securitySmart.diskHealthStatus || 'Healthy'}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Defender:{' '}
+                          {selectedPc.metrics.securitySmart.defenderRealtimeEnabled === false
+                            ? 'Off'
+                            : 'Active'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {selectedPc.metrics?.pcDna && (
@@ -1144,6 +1246,37 @@ export default function PcDoctorDashboard() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* REMOTE THEFT LOCK & ALARM CONFIRMATION MODAL */}
+      {confirmTheftLock && selectedPc && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-[#0F172A] border border-amber-500/40 p-6 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h3 className="text-xl font-extrabold text-white">Lock &amp; Sound Alarm on {selectedPc.name}?</h3>
+            <p className="text-sm text-slate-300">
+              This will immediately lock the Windows screen, sound a loud theft-deterrent alarm, and update the live GPS/IP map location. Use only on your own authorized PC.
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmTheftLock(false)}
+                className="min-h-[52px] rounded-2xl bg-slate-800 text-sm font-bold text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => sendCommand(selectedPc.id, 'scan', { mode: 'lock_and_alarm' })}
+                className="min-h-[52px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-sm font-bold text-slate-950 cursor-pointer"
+              >
+                Lock &amp; Alarm
+              </button>
+            </div>
           </div>
         </div>
       )}
