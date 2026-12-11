@@ -975,11 +975,15 @@ function renderState(state) {
         ? wt.sharedFiles
             .map(
               (f) => `<div class="history-row"><div class="item-text-col"><div class="item-title">${escapeHtml(f.name)}</div><div class="item-sub">${escapeHtml(f.path)} ${
-                f.downloadedCount > 0 ? '• Downloaded by phone ✓' : '• Visible on phone now'
+                f.sentDirectToPhone
+                  ? `• Sent straight to Phone ${escapeHtml(f.savedOnPhoneFolder || 'Download')} ✓`
+                  : f.downloadedCount > 0
+                  ? '• Downloaded by phone ✓'
+                  : '• Ready on phone'
               }</div></div><span class="item-size">${fmtSize(f.sizeMb)}</span></div>`
             )
             .join('')
-        : '<div class="empty-note">No PC files shared yet.</div>'
+        : '<div class="empty-note">No PC files sent yet. Click "Share PC Files to Phone" or "Upload PC File Here" to send straight to your phone.</div>'
     els.wifiReceivedList.innerHTML =
       wt.receivedFiles && wt.receivedFiles.length
         ? wt.receivedFiles

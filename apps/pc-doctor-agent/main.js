@@ -1445,16 +1445,20 @@ ipcMain.handle('agent:phone-bridge-upload', async (_event, targetPhoneDir) => {
   }
   const uploaded = []
   for (const fp of result.filePaths) {
-    const r = await uploadToPhoneBridge(fp, targetPhoneDir || 'Download')
+    const r = await uploadToPhoneBridge(fp, targetPhoneDir || 'Download', (next) => {
+      state.wifiTransfer = next
+      broadcastState()
+    })
     uploaded.push(r.name)
   }
   addLog(`Uploaded ${uploaded.length} PC file(s) directly to phone folder "${targetPhoneDir || 'Download'}".`, 'success')
+  broadcastState()
   return { ok: true, uploaded }
 })
 
 ipcMain.handle('agent:wifi-pick-files', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Select Files to Share with Your Phone over Wi-Fi',
+    title: 'Select PC Files to Send to Your Phone over Wi-Fi',
     properties: ['openFile', 'multiSelections'],
   })
   if (!result.canceled && result.filePaths.length > 0) {
@@ -1462,7 +1466,27 @@ ipcMain.handle('agent:wifi-pick-files', async () => {
       state.wifiTransfer = next
       broadcastState()
     })
-    addLog(`Shared ${result.filePaths.length} file(s) for Phone Wi-Fi download.`, 'info')
+
+    // If Sovira Phone Link is connected, push files DIRECTLY into Phone Download folder right away!
+    if (state.wifiTransfer?.phoneBridge?.connected) {
+      let pushed = 0
+      for (const fp of result.filePaths) {
+        try {
+          await uploadToPhoneBridge(fp, 'Download', (next) => {
+            state.wifiTransfer = next
+            broadcastState()
+          })
+          pushed++
+        } catch (err) {
+          addLog(`Direct push to phone failed for ${path.basename(fp)}: ${err.message}`, 'warn')
+        }
+      }
+      if (pushed > 0) {
+        addLog(`Sent ${pushed} file(s) directly to your phone's Download folder!`, 'success')
+      }
+    } else {
+      addLog(`Shared ${result.filePaths.length} file(s) for Phone Wi-Fi download.`, 'info')
+    }
   }
   broadcastState()
   return state

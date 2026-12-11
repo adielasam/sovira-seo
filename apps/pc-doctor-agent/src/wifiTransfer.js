@@ -1024,7 +1024,7 @@ function downloadFromPhoneBridge(relPath, fileName, onUpdate) {
   })
 }
 
-function uploadToPhoneBridge(localFilePath, targetPhoneDir = 'Download') {
+function uploadToPhoneBridge(localFilePath, targetPhoneDir = 'Download', onUpdate) {
   return new Promise((resolve, reject) => {
     const b = activeState.phoneBridge
     if (!b || !b.connected || !b.ip || !b.port) {
@@ -1035,7 +1035,8 @@ function uploadToPhoneBridge(localFilePath, targetPhoneDir = 'Download') {
     }
     const stat = fs.statSync(localFilePath)
     const fileName = path.basename(localFilePath)
-    const reqPath = `/api/upload?dir=${encodeURIComponent(targetPhoneDir || 'Download')}&name=${encodeURIComponent(fileName)}&pin=${encodeURIComponent(activeState.pin || '')}`
+    const destDir = targetPhoneDir || 'Download'
+    const reqPath = `/api/upload?dir=${encodeURIComponent(destDir)}&name=${encodeURIComponent(fileName)}&pin=${encodeURIComponent(activeState.pin || '')}`
 
     const req = http.request(
       {
@@ -1047,7 +1048,7 @@ function uploadToPhoneBridge(localFilePath, targetPhoneDir = 'Download') {
           'Content-Type': 'application/octet-stream',
           'Content-Length': stat.size,
         },
-        timeout: 60000,
+        timeout: 180000,
       },
       (res) => {
         const chunks = []
@@ -1056,10 +1057,30 @@ function uploadToPhoneBridge(localFilePath, targetPhoneDir = 'Download') {
           if (res.statusCode !== 200) {
             return reject(new Error(`Upload failed (HTTP ${res.statusCode})`))
           }
-          resolve({ ok: true, name: fileName, dir: targetPhoneDir || 'Download' })
+          const sizeMb = Number((stat.size / (1024 * 1024)).toFixed(2))
+          const existing = activeState.sharedFiles.find((f) => f.path === localFilePath)
+          const updatedItem = {
+            name: fileName,
+            path: localFilePath,
+            sizeMb,
+            downloadedCount: (existing?.downloadedCount || 0) + 1,
+            sentDirectToPhone: true,
+            savedOnPhoneFolder: destDir,
+            sentAt: new Date().toISOString(),
+          }
+          activeState.sharedFiles = [
+            updatedItem,
+            ...activeState.sharedFiles.filter((f) => f.path !== localFilePath),
+          ].slice(0, 30)
+          if (typeof onUpdate === 'function') onUpdate(getWifiTransferState())
+          resolve({ ok: true, name: fileName, dir: destDir, sizeMb })
         })
       }
     )
+    req.on('timeout', () => {
+      req.destroy()
+      reject(new Error('Upload timed out. Keep Sovira Phone Link open on your phone screen.'))
+    })
     req.on('error', (err) => reject(err))
     fs.createReadStream(localFilePath).pipe(req)
   })

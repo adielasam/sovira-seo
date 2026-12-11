@@ -2,8 +2,8 @@ package ng.com.sovira.phonelink;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ClipboardManager;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -29,16 +31,23 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
 
@@ -59,12 +68,22 @@ public class MainActivity extends Activity {
     private TextView statusBadge;
     private TextView logText;
 
+    // Connected PC -> Phone Cards
+    private LinearLayout pcReceivedCard;
+    private LinearLayout pcReceivedList;
+    private LinearLayout pcBrowseCard;
+    private LinearLayout pcBrowseList;
+    private TextView pcTransferStatus;
+    private final List<Button> pcTabButtons = new ArrayList<>();
+    private final List<String> receivedFromPcItems = new ArrayList<>();
+
     private volatile boolean discoveryRunning = false;
     private DatagramSocket discoverySocket;
     private volatile boolean connectedToPc = false;
     private String connectedPcUrl = "";
     private String connectedPin = "";
     private int pcPort = 47890;
+    private String activePcFolder = "Downloads";
 
     private final Runnable heartbeatRunnable = new Runnable() {
         @Override
@@ -81,7 +100,7 @@ public class MainActivity extends Activity {
         mainHandler = new Handler(Looper.getMainLooper());
         prefs = getSharedPreferences("sovira_phone_link", MODE_PRIVATE);
 
-        fileServer = new PhoneFileServer(new PhoneFileServer.Listener() {
+        fileServer = new PhoneFileServer(this, new PhoneFileServer.Listener() {
             @Override
             public void onLog(final String message) {
                 mainHandler.post(new Runnable() {
@@ -98,8 +117,24 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         if (connectedToPc) {
-                            statusBadge.setText("● Connected • PC browsing phone (" + count + " requests)");
+                            statusBadge.setText("● Connected • Two-way Wi-Fi active (" + count + " ops)");
                         }
+                    }
+                });
+            }
+
+            @Override
+            public void onFileReceivedFromPc(final String fileName, final String savedPath, final long sizeBytes) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        double mb = Math.round((sizeBytes / (1024.0 * 1024.0)) * 100.0) / 100.0;
+                        String entry = fileName + " (" + mb + " MB) • Saved to Phone Download";
+                        receivedFromPcItems.add(0, entry);
+                        if (receivedFromPcItems.size() > 25) {
+                            receivedFromPcItems.remove(receivedFromPcItems.size() - 1);
+                        }
+                        renderReceivedFromPcList();
                     }
                 });
             }
@@ -142,7 +177,7 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(28), dp(16), dp(28));
+        root.setPadding(dp(16), dp(28), dp(16), dp(36));
         scroll.addView(root);
 
         // Header Card
@@ -155,7 +190,7 @@ public class MainActivity extends Activity {
         headerCard.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Browse ALL your phone folders directly from Sovira PC Doctor on Windows — 100% offline Wi-Fi, no USB cable needed.");
+        sub.setText("Two-way offline Wi-Fi File Manager — browse ALL phone folders on PC AND view/save PC files right here on your phone.");
         sub.setTextColor(Color.parseColor("#94A3B8"));
         sub.setTextSize(13);
         sub.setPadding(0, dp(6), 0, 0);
@@ -257,14 +292,324 @@ public class MainActivity extends Activity {
         pairCard.addView(connectBtn);
 
         logText = new TextView(this);
-        logText.setText("Tip: Keep this screen open while browsing your phone folders from Windows.");
+        logText.setText("Tip: Keep this app open while browsing files between your PC and phone.");
         logText.setTextColor(Color.parseColor("#94A3B8"));
         logText.setTextSize(12);
         logText.setPadding(0, dp(12), 0, 0);
         pairCard.addView(logText);
-
         root.addView(pairCard);
+
+        // Card 3: FILES RECEIVED FROM PC (visible once connected)
+        pcReceivedCard = makeCard();
+        pcReceivedCard.setVisibility(View.GONE);
+        pcReceivedCard.addView(makeSectionTitle("FILES SENT FROM PC → THIS PHONE"));
+        TextView recSub = new TextView(this);
+        recSub.setText("When you click 'Share PC Files to Phone' or 'Upload PC File Here' on Windows, files save automatically into your Phone Download folder:");
+        recSub.setTextColor(Color.parseColor("#94A3B8"));
+        recSub.setTextSize(12);
+        recSub.setPadding(0, dp(4), 0, dp(8));
+        pcReceivedCard.addView(recSub);
+        pcReceivedList = new LinearLayout(this);
+        pcReceivedList.setOrientation(LinearLayout.VERTICAL);
+        pcReceivedCard.addView(pcReceivedList);
+        root.addView(pcReceivedCard);
+
+        // Card 4: BROWSE PC FOLDERS FROM PHONE (visible once connected)
+        pcBrowseCard = makeCard();
+        pcBrowseCard.setVisibility(View.GONE);
+        LinearLayout browseHead = new LinearLayout(this);
+        browseHead.setOrientation(LinearLayout.HORIZONTAL);
+        browseHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bTitle = makeSectionTitle("BROWSE PC FOLDERS (SAVE TO PHONE)");
+        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        bTitle.setLayoutParams(btLp);
+        browseHead.addView(bTitle);
+
+        Button reloadPcBtn = new Button(this);
+        reloadPcBtn.setText("Reload");
+        reloadPcBtn.setAllCaps(false);
+        reloadPcBtn.setTextColor(Color.WHITE);
+        reloadPcBtn.setTextSize(12);
+        reloadPcBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        reloadPcBtn.setBackground(cardBg(Color.parseColor("#1E293B"), Color.parseColor("#334155"), 10));
+        reloadPcBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadPcFolderAsync(activePcFolder);
+            }
+        });
+        browseHead.addView(reloadPcBtn);
+        pcBrowseCard.addView(browseHead);
+
+        // PC Folder Tabs Row
+        LinearLayout tabsRow = new LinearLayout(this);
+        tabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tabsLp.topMargin = dp(10);
+        tabsRow.setLayoutParams(tabsLp);
+        String[] folders = new String[]{"Downloads", "Desktop", "Documents", "Pictures"};
+        for (final String folder : folders) {
+            Button tb = new Button(this);
+            tb.setText(folder);
+            tb.setTag(folder);
+            tb.setAllCaps(false);
+            tb.setTextSize(11);
+            tb.setTypeface(null, Typeface.BOLD);
+            tb.setPadding(dp(4), dp(8), dp(4), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            tb.setLayoutParams(lp);
+            tb.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    loadPcFolderAsync(folder);
+                }
+            });
+            pcTabButtons.add(tb);
+            tabsRow.addView(tb);
+        }
+        pcBrowseCard.addView(tabsRow);
+
+        pcTransferStatus = new TextView(this);
+        pcTransferStatus.setText("Tap Save on any PC file below to download straight to Phone Downloads.");
+        pcTransferStatus.setTextColor(Color.parseColor("#67E8F9"));
+        pcTransferStatus.setTextSize(12);
+        pcTransferStatus.setPadding(0, dp(8), 0, dp(8));
+        pcBrowseCard.addView(pcTransferStatus);
+
+        pcBrowseList = new LinearLayout(this);
+        pcBrowseList.setOrientation(LinearLayout.VERTICAL);
+        pcBrowseCard.addView(pcBrowseList);
+        root.addView(pcBrowseCard);
+
+        renderReceivedFromPcList();
+        updatePcTabStyles();
         setContentView(scroll);
+    }
+
+    private void updatePcTabStyles() {
+        for (Button b : pcTabButtons) {
+            boolean active = activePcFolder.equals(b.getTag());
+            b.setTextColor(active ? Color.WHITE : Color.parseColor("#94A3B8"));
+            b.setBackground(cardBg(
+                    Color.parseColor(active ? "#2563EB" : "#020617"),
+                    Color.parseColor(active ? "#2563EB" : "#1E293B"),
+                    10
+            ));
+        }
+    }
+
+    private void renderReceivedFromPcList() {
+        if (pcReceivedList == null) return;
+        pcReceivedList.removeAllViews();
+        if (receivedFromPcItems.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("No files pushed from PC yet. Click 'Share PC Files to Phone' on Windows and they will save here automatically!");
+            empty.setTextColor(Color.parseColor("#64748B"));
+            empty.setTextSize(12);
+            pcReceivedList.addView(empty);
+            return;
+        }
+        for (String item : receivedFromPcItems) {
+            TextView row = new TextView(this);
+            row.setText("✓ " + item);
+            row.setTextColor(Color.parseColor("#34D399"));
+            row.setTextSize(13);
+            row.setTypeface(null, Typeface.BOLD);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(cardBg(Color.parseColor("#020617"), Color.parseColor("#065F46"), 12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(6);
+            row.setLayoutParams(lp);
+            pcReceivedList.addView(row);
+        }
+    }
+
+    private void loadPcFolderAsync(final String folder) {
+        if (!connectedToPc || connectedPcUrl.isEmpty() || connectedPin.isEmpty()) return;
+        activePcFolder = folder;
+        updatePcTabStyles();
+        pcTransferStatus.setText("Loading PC " + folder + " folder...");
+
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String urlStr = connectedPcUrl + "/api/pc-browse?pin=" +
+                            URLEncoder.encode(connectedPin, "UTF-8") +
+                            "&folder=" + URLEncoder.encode(folder, "UTF-8") +
+                            "&_t=" + System.currentTimeMillis();
+                    HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(10000);
+                    int code = conn.getResponseCode();
+                    if (code != 200) throw new Exception("HTTP " + code);
+
+                    BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    conn.disconnect();
+
+                    JSONObject data = new JSONObject(sb.toString());
+                    final JSONArray files = data.optJSONArray("files");
+
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            renderPcBrowseList(folder, files);
+                        }
+                    });
+                } catch (final Exception e) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            pcTransferStatus.setText("Could not load PC " + folder + ": " + e.getMessage());
+                        }
+                    });
+                }
+            }
+        });
+        t.start();
+    }
+
+    private void renderPcBrowseList(final String folder, JSONArray files) {
+        pcBrowseList.removeAllViews();
+        if (files == null || files.length() == 0) {
+            pcTransferStatus.setText("PC " + folder + " folder has no files.");
+            return;
+        }
+        pcTransferStatus.setText("Showing " + files.length() + " files from PC " + folder + " — tap Save to copy to Phone Download.");
+        int max = Math.min(files.length(), 40);
+        for (int i = 0; i < max; i++) {
+            JSONObject f = files.optJSONObject(i);
+            if (f == null) continue;
+            final String fileName = f.optString("name", "file");
+            final double sizeMb = f.optDouble("sizeMb", 0);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(cardBg(Color.parseColor("#020617"), Color.parseColor("#1E293B"), 12));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(6);
+            row.setLayoutParams(rlp);
+
+            LinearLayout meta = new LinearLayout(this);
+            meta.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            mlp.rightMargin = dp(8);
+            meta.setLayoutParams(mlp);
+
+            TextView nameTv = new TextView(this);
+            nameTv.setText(fileName);
+            nameTv.setTextColor(Color.WHITE);
+            nameTv.setTextSize(13);
+            nameTv.setTypeface(null, Typeface.BOLD);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            meta.addView(nameTv);
+
+            TextView subTv = new TextView(this);
+            subTv.setText(sizeMb + " MB • PC " + folder);
+            subTv.setTextColor(Color.parseColor("#64748B"));
+            subTv.setTextSize(11);
+            meta.addView(subTv);
+
+            final Button saveBtn = new Button(this);
+            saveBtn.setText("Save");
+            saveBtn.setAllCaps(false);
+            saveBtn.setTextColor(Color.parseColor("#052E16"));
+            saveBtn.setTextSize(12);
+            saveBtn.setTypeface(null, Typeface.BOLD);
+            saveBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+            saveBtn.setBackground(cardBg(Color.parseColor("#10B981"), 0, 10));
+            saveBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    downloadPcFileToPhoneAsync(folder, fileName, saveBtn);
+                }
+            });
+
+            row.addView(meta);
+            row.addView(saveBtn);
+            pcBrowseList.addView(row);
+        }
+    }
+
+    private void downloadPcFileToPhoneAsync(final String folder, final String fileName, final Button btn) {
+        btn.setEnabled(false);
+        btn.setText("Saving...");
+        pcTransferStatus.setText("Downloading " + fileName + " from PC...");
+
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String urlStr = connectedPcUrl + "/api/pc-browse-download?pin=" +
+                            URLEncoder.encode(connectedPin, "UTF-8") +
+                            "&folder=" + URLEncoder.encode(folder, "UTF-8") +
+                            "&name=" + URLEncoder.encode(fileName, "UTF-8") +
+                            "&_t=" + System.currentTimeMillis();
+                    HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(120000);
+                    int code = conn.getResponseCode();
+                    if (code != 200) throw new Exception("HTTP " + code);
+
+                    File dlDir = new File(PhoneFileServer.getStorageRoot(), "Download");
+                    if (!dlDir.exists()) dlDir.mkdirs();
+                    final File target = new File(dlDir, fileName);
+
+                    InputStream is = conn.getInputStream();
+                    FileOutputStream fos = new FileOutputStream(target);
+                    byte[] buf = new byte[65536];
+                    int n;
+                    try {
+                        while ((n = is.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                        }
+                        fos.flush();
+                    } finally {
+                        fos.close();
+                        is.close();
+                        conn.disconnect();
+                    }
+
+                    try {
+                        MediaScannerConnection.scanFile(MainActivity.this, new String[]{target.getAbsolutePath()}, null, null);
+                    } catch (Exception ignored) {
+                    }
+
+                    final long sz = target.length();
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            btn.setText("Saved ✓");
+                            pcTransferStatus.setText("✓ Saved '" + fileName + "' to Phone Download folder!");
+                            double mb = Math.round((sz / (1024.0 * 1024.0)) * 100.0) / 100.0;
+                            receivedFromPcItems.add(0, fileName + " (" + mb + " MB) • Saved to Phone Download");
+                            renderReceivedFromPcList();
+                        }
+                    });
+                } catch (final Exception e) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            btn.setEnabled(true);
+                            btn.setText("Save");
+                            pcTransferStatus.setText("Download failed: " + e.getMessage());
+                        }
+                    });
+                }
+            }
+        });
+        t.start();
     }
 
     private LinearLayout makeCard() {
@@ -328,7 +673,7 @@ public class MainActivity extends Activity {
             permStatusText.setTextColor(Color.parseColor("#34D399"));
             permBtn.setVisibility(View.GONE);
         } else {
-            permStatusText.setText("Tap below to allow Sovira Phone Link to show your phone's folders on your Windows PC.");
+            permStatusText.setText("Tap below to allow Sovira Phone Link to share your phone folders with your Windows PC.");
             permStatusText.setTextColor(Color.parseColor("#FBBF24"));
             permBtn.setVisibility(View.VISIBLE);
         }
@@ -542,11 +887,14 @@ public class MainActivity extends Activity {
                                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                                 connectBtn.setText("Disconnect Phone From PC");
                                 connectBtn.setBackground(cardBg(Color.parseColor("#DC2626"), 0, 14));
+                                pcReceivedCard.setVisibility(View.VISIBLE);
+                                pcBrowseCard.setVisibility(View.VISIBLE);
                                 if (!silent) {
-                                    statusBadge.setText("● Connected — All phone folders live on Windows PC!");
+                                    statusBadge.setText("● Connected — Two-way Phone ↔ PC File Manager Live!");
                                     statusBadge.setTextColor(Color.parseColor("#34D399"));
                                     statusBadge.setBackground(cardBg(Color.parseColor("#064E3B"), Color.parseColor("#10B981"), 999));
-                                    logText.setText("Look at your Windows PC now! Every folder on your phone (Downloads, Camera, Documents, Pictures, WhatsApp) is open in Sovira PC Doctor.");
+                                    logText.setText("Connected! Your PC can browse all phone folders, AND you can browse PC folders or receive PC files right below.");
+                                    loadPcFolderAsync(activePcFolder);
                                     mainHandler.removeCallbacks(heartbeatRunnable);
                                     mainHandler.postDelayed(heartbeatRunnable, 8000);
                                 }
@@ -580,6 +928,8 @@ public class MainActivity extends Activity {
         mainHandler.removeCallbacks(heartbeatRunnable);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (fileServer != null) fileServer.stop();
+        if (pcReceivedCard != null) pcReceivedCard.setVisibility(View.GONE);
+        if (pcBrowseCard != null) pcBrowseCard.setVisibility(View.GONE);
         if (connectBtn != null) {
             connectBtn.setText("Connect & Share Phone Files to PC");
             connectBtn.setBackground(cardBg(Color.parseColor("#2563EB"), 0, 14));

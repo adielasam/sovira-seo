@@ -1,5 +1,9 @@
 # Sovira PC Doctor — Changelog
 
+## v1.5.1 (2026-12-11) — Direct PC → Phone Auto-Push + In-App PC Folder Browser Inside Sovira Phone Link
+- **Direct PC → Phone File Send:** Clicking **Share PC Files to Phone** on Windows now **automatically pushes files straight into your phone's `Download` folder** when `Sovira Phone Link` is connected (and marks them `Sent straight to Phone Download ✓`), plus indexes them immediately in Android Files & Gallery via `MediaScannerConnection`.
+- **View & Save PC Files Inside `Sovira Phone Link` (Android v1.5.1):** Added a live **Files Sent From PC → This Phone** list AND a built-in **Browse PC Folders** section (`Downloads`, `Desktop`, `Documents`, `Pictures`) right inside `Sovira Phone Link` with 1-tap **Save** straight into Phone Downloads!
+
 ## v1.5.0 (2026-12-11) — Full Wi-Fi Phone File Manager on PC (Zero USB Needed!)
 - **New `Sovira Phone Link` Android Companion App (~50 KB, bundled offline inside the PC app!):** Download it right from the QR code page on your phone over local Wi-Fi (no internet required), grant All Files Access once, and enter the 6-digit PIN.
 - **Full Browse Phone Folders Directly Inside Windows Sovira PC Doctor:** Exact mirror of how your phone browses PC folders — tabs for **All Storage, Downloads, Camera, Pictures, Documents, WhatsApp, Videos, Music**, full subfolder navigation (`← Up`), instant search across ALL phone files, 1-click **Save to PC**, and **Upload PC File Here** straight into any phone folder over local Wi-Fi (no USB Explorer!).

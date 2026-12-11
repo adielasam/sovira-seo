@@ -1,5 +1,7 @@
 package ng.com.sovira.phonelink;
 
+import android.content.Context;
+import android.media.MediaScannerConnection;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
@@ -41,8 +43,10 @@ public class PhoneFileServer {
     public interface Listener {
         void onLog(String message);
         void onActivityCount(int count);
+        void onFileReceivedFromPc(String fileName, String savedPath, long sizeBytes);
     }
 
+    private final Context appContext;
     private ServerSocket serverSocket;
     private ExecutorService pool;
     private volatile boolean running = false;
@@ -51,7 +55,8 @@ public class PhoneFileServer {
     private final AtomicInteger requestCount = new AtomicInteger(0);
     private final Listener listener;
 
-    public PhoneFileServer(Listener listener) {
+    public PhoneFileServer(Context context, Listener listener) {
+        this.appContext = context.getApplicationContext();
         this.listener = listener;
     }
 
@@ -234,7 +239,7 @@ public class PhoneFileServer {
 
     private void handleClient(Socket socket) {
         try {
-            socket.setSoTimeout(30000);
+            socket.setSoTimeout(180000);
             BufferedInputStream in = new BufferedInputStream(socket.getInputStream(), 16384);
             OutputStream out = new BufferedOutputStream(socket.getOutputStream(), 65536);
 
@@ -490,10 +495,19 @@ public class PhoneFileServer {
             fos.close();
         }
 
-        if (listener != null) listener.onLog("Saved from PC: " + safeName);
+        try {
+            MediaScannerConnection.scanFile(appContext, new String[]{target.getAbsolutePath()}, null, null);
+        } catch (Exception ignored) {
+        }
+
+        if (listener != null) {
+            listener.onLog("✓ Received from PC: " + safeName + " (saved to " + dirRel + ")");
+            listener.onFileReceivedFromPc(safeName, target.getAbsolutePath(), target.length());
+        }
         JSONObject resp = new JSONObject();
         resp.put("ok", true);
         resp.put("name", safeName);
+        resp.put("savedPath", target.getAbsolutePath());
         resp.put("sizeBytes", target.length());
         sendJson(out, 200, resp.toString());
     }
