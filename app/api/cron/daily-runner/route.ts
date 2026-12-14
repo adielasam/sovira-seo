@@ -17,7 +17,6 @@ export async function GET(req: Request) {
     '/api/cron/abandoned-projects',
     '/api/cron/refresh-ranks',
     '/api/cron/auto-publish',
-    '/api/cron/send-reports',
     '/api/cron/lifecycle-emails'
   ]
 
