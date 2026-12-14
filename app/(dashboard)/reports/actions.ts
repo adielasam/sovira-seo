@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { checkUsageLimit } from '@/lib/usage'
+import { buildRealReport, periodDays } from '@/lib/reports/real-report'
 
 export async function generateReportAction(type: string, name: string) {
   const supabase = await createClient()
@@ -16,19 +17,30 @@ export async function generateReportAction(type: string, name: string) {
   }
 
   try {
-    // Generate some structured data based on the report type.
-    // In a full production app, this would query all tables (keywords, competitors, audits) 
-    // and compile the actual data payload. We simulate this compilation step here.
-    const reportData = {
-      executiveSummary: "Your overall SEO health is improving. We have tracked a 15% increase in organic keywords.",
-      totalKeywords: Math.floor(Math.random() * 5000) + 1000,
-      averagePosition: Math.floor(Math.random() * 20) + 1,
-      healthScore: Math.floor(Math.random() * 30) + 70,
-      generatedAt: new Date().toISOString()
+    const days = periodDays(type)
+    const periodEnd = new Date()
+    const periodStart = new Date(periodEnd.getTime() - days * 24 * 60 * 60 * 1000)
+    const [profileRes, activityRes, contentRes, auditsRes, keywordsRes] = await Promise.all([
+      supabase.from('user_profiles').select('*').eq('id', user.id).maybeSingle(),
+      supabase.from('activity_logs').select('action, details, created_at').eq('user_id', user.id).gte('created_at', periodStart.toISOString()),
+      supabase.from('content_generations').select('topic, content_type, word_count, status, created_at').eq('user_id', user.id).gte('created_at', periodStart.toISOString()),
+      supabase.from('audits').select('url, scores, issues, created_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(50),
+      supabase.from('tracked_keywords').select('keyword, rank_history').eq('user_id', user.id),
+    ])
+    for (const result of [activityRes, contentRes, auditsRes, keywordsRes]) {
+      if (result.error) throw result.error
     }
-
-    // Size is an estimate string for the UI
-    const sizeEstimate = `${(Math.random() * 2 + 0.5).toFixed(1)} MB`
+    const reportData = buildRealReport({
+      frequency: type,
+      periodStart,
+      periodEnd,
+      site: profileRes.data?.base_website || profileRes.data?.website || null,
+      activity: activityRes.data || [],
+      content: contentRes.data || [],
+      audits: auditsRes.data || [],
+      keywords: keywordsRes.data || [],
+    })
+    const sizeEstimate = `${Math.max(1, Math.round(JSON.stringify(reportData).length / 1024))} KB`
 
     const { data, error } = await supabase.from('reports').insert([{
       user_id: user.id,
