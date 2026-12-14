@@ -17,7 +17,8 @@ export async function GET(req: Request) {
     '/api/cron/abandoned-projects',
     '/api/cron/refresh-ranks',
     '/api/cron/auto-publish',
-    '/api/cron/lifecycle-emails'
+    '/api/cron/lifecycle-emails',
+    '/api/cron/send-reports'
   ]
 
   const fetchPromises = endpoints.map(endpoint => 

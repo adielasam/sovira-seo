@@ -172,8 +172,7 @@ export async function refreshKeywordRankAction(keywordId: number, keyword: strin
         }
       }
     } else {
-      // Fallback pseudo-random for testing if Apify is missing
-      newRank = Math.floor(Math.random() * 40) + 1
+      return { error: 'Rank tracking is not configured. No rank was recorded.' }
     }
 
     // Fetch existing history
